@@ -174,6 +174,10 @@ def store(monkeypatch):
         for h in hs:
             h.cur_price = {"102110": 120000, "005935": 190000}[h.ticker]
     monkeypatch.setattr(sync, "fetch_prices", prices)
+    monkeypatch.setenv("GH_CHART_TOKEN", "x")
+    counter = itertools.count()
+    monkeypatch.setattr(sync, "upload_png", lambda png, tok: f"https://raw/c.png?t={next(counter)}")
+    monkeypatch.setattr(sync, "render_png", lambda totals: b"png")
     return st, fake
 
 
@@ -184,6 +188,8 @@ def page_texts(st):
             out.append("DB:" + b["child_database"]["title"])
         elif b["type"] == "table":
             out.append(f"TABLE{b['table']['table_width']}")
+        elif b["type"] == "image":
+            out.append("IMAGE:" + b["image"]["external"]["url"])
         elif "rich_text" in b[b["type"]]:
             out.append("".join(r["plain_text"] for r in b[b["type"]]["rich_text"]))
         else:
@@ -200,7 +206,8 @@ def test_full_sync_and_idempotent(store):
     assert "총평가금액: 1,790,000원" in t[1] and "총수익: +25,885원" in t[1]
     assert t[3] == "📝 매매일기 (2026-10-06)   more"
     assert t[4] == "10월 본문"
-    assert t[5:] == ["TABLE8", "💼 보유주식", "TABLE9", "DB:매매일기", "DB:매매일지", "DB:보유주식"]
+    assert t[5:] == ["TABLE8", "💼 보유주식", "TABLE9", "🥧 분류별 비율", "IMAGE:https://raw/c.png?t=0",
+                     "DB:매매일기", "DB:매매일지", "DB:보유주식"]
     hold_table = next(b for b in st["children"][sync.PAGE_ID] if b["type"] == "table" and b["table"]["table_width"] == 9)
     rows = [[c[0]["plain_text"] if c else "" for c in r["table_row"]["cells"]]
             for r in st["children"][hold_table["id"]]]
@@ -217,7 +224,9 @@ def test_full_sync_and_idempotent(store):
     assert any(b["id"] == tid for b in st["children"][sync.PAGE_ID])
     assert len(st["children"][tid]) == 2          # 헤더 + TIGER 200
     assert len(st["rows"]["holddb"]) == 1
-    assert page_texts(st).count("💼 보유주식") == 1
+    t2 = page_texts(st)
+    assert t2.count("💼 보유주식") == 1 and t2.count("🥧 분류별 비율") == 1
+    assert "IMAGE:https://raw/c.png?t=1" in t2 and len([x for x in t2 if x.startswith("IMAGE")]) == 1
 
 
 def test_protected_records_cannot_be_written(store):
@@ -226,3 +235,11 @@ def test_protected_records_cannot_be_written(store):
     for target in ["tradedb", "diarydb", st["rows"]["tradedb"][0]["id"], "diary1006"]:
         with pytest.raises(ReadOnlyViolation):
             fake.update_page(target, {})
+
+
+def test_category_totals_excludes_zero():
+    from mytrade.chart import category_totals
+    from mytrade.holdings import Holding
+    hs = [Holding("A", "1", 2, 100, "국내ETF", 150), Holding("B", "2", 1, 100, "국내ETF", 50),
+          Holding("C", "3", 3, 10, "해외ETF", 0)]
+    assert category_totals(hs) == [("국내ETF", 350)]

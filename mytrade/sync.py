@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 
+from .chart import category_totals, render_png, upload_png
 from .holdings import Holding, Trade, build_holdings, summarize
 from .notion import Notion, copy_rich, norm, plain, prop_num, prop_text, rt
 from .prices import fetch_prices
@@ -63,6 +64,8 @@ class Layout:
         self.diary_table = self._table_after(self.diary_heading)
         self.hold_heading = self._find("heading_2", "보유주식")
         self.hold_table = self._table_after(self.hold_heading)
+        self.ratio_heading = self._find("heading_2", "분류별 비율")
+        self.ratio_image = self._after(self.ratio_heading, "image")
 
     def _find(self, typ: str, word: str):
         return next((b for b in self.blocks if b["type"] == typ and word in text_of(b)), None)
@@ -71,10 +74,14 @@ class Layout:
         return next(i for i, b in enumerate(self.blocks) if b["id"] == block["id"])
 
     def _table_after(self, heading):
+        return self._after(heading, "table")
+
+    def _after(self, heading, typ: str):
+        """제목 바로 아래 섹션에서 typ 블록을 찾는다."""
         if not heading:
             return None
         for b in self.blocks[self._idx(heading) + 1:]:
-            if b["type"] == "table":
+            if b["type"] == typ:
                 return b
             if b["type"].startswith("heading") or b["type"] == "child_database":
                 return None
@@ -277,10 +284,43 @@ def run(token: str, dry_run: bool = False, log=print) -> None:
             anchor = layout.hold_heading
         n.append(PAGE_ID, new, after=anchor["id"] if anchor else None)
 
-    # 4) 보유주식 DB
+    # 4) 분류별 비율 (보유주식 표 아래)
+    sync_ratio_section(n, holdings, log)
+
+    # 5) 보유주식 DB
     hold_db = ensure_hold_db(n, layout, log)
     sync_hold_db(n, hold_db, holdings, log)
     log("완료")
+
+
+def sync_ratio_section(n: Notion, holdings: list[Holding], log=print) -> None:
+    """차트 이미지를 mychart에 덮어쓰고, Notion 이미지 블록 링크만 바꾼다."""
+    token = os.environ.get("GH_CHART_TOKEN")
+    if not token:
+        log("[warn] GH_CHART_TOKEN이 없어 분류별 비율 차트를 건너뜁니다.")
+        return
+    totals = category_totals(holdings)
+    for c, v in totals:
+        log(f"  {c}: {won(v)}원")
+    try:
+        url = upload_png(render_png(totals), token)
+    except Exception as e:
+        log(f"[warn] 분류별 비율 차트 업로드 실패: {e}")
+        return
+    layout = Layout(n.children(PAGE_ID))
+    image = {"type": "external", "external": {"url": url}}
+    if layout.ratio_image:
+        n.update_block(layout.ratio_image["id"], {"image": {"external": {"url": url}}})
+        log("  분류별 비율 이미지 링크 갱신")
+        return
+    new = [{"type": "image", "image": image}]
+    if layout.ratio_heading:
+        anchor = layout.ratio_heading
+    else:
+        new.insert(0, {"type": "heading_2", "heading_2": {"rich_text": [rt("🥧 분류별 비율")]}})
+        anchor = layout.hold_table or layout.last_content_block()
+    n.append(PAGE_ID, new, after=anchor["id"] if anchor else None)
+    log("  분류별 비율 섹션 새로 생성")
 
 
 def sync_diary_section(n: Notion, layout: Layout, diary: dict, rows: list[list[str]],

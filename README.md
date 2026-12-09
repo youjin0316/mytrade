@@ -12,6 +12,7 @@ My Trading Log(Notion) 페이지를 **매매일기·매매일지 DB 기준으로
    - 최신 매매일기 섹션(제목·본문·매매일지 표)
    - 💼 보유주식 표 블록 (기록 섹션 아래, DB들 위) — 표는 유지하고 행만 갱신
    - 보유주식 DB — 없으면 처음 실행 때 생성, 열 확인·보정
+   - 🥧 분류별 비율 — 파이차트+표 이미지를 mychart(public)의 `category-ratio.png`에 덮어쓰고, Notion 이미지 블록 링크(`?t=실행시각`)만 교체
 
 매매일기·매매일지 DB와 그 기록은 **읽기만** 한다(코드에서 쓰기 차단).
 
@@ -19,11 +20,12 @@ My Trading Log(Notion) 페이지를 **매매일기·매매일지 DB 기준으로
 1. Notion → 설정 → 연결(Integrations)에서 내부 통합 생성 → 토큰 복사
 2. My Trading Log 페이지 `⋯ → 연결 → 통합 추가`로 해당 통합 연결
 3. GitHub 저장소 `Settings → Secrets and variables → Actions` → `NOTION_TOKEN` 등록
-4. (선택) 다른 페이지를 쓰려면 Actions 변수/환경변수 `NOTION_PAGE_ID` 지정
+4. mychart 전용 Fine-grained token(Contents: Read and write) → mytrade Secrets에 `GH_CHART_TOKEN` 등록
+5. (선택) 다른 페이지를 쓰려면 Actions 변수/환경변수 `NOTION_PAGE_ID` 지정
 
 ## 실행
 - 자동: 매시 30분
-- 즉시 반영: Actions → **Sync My Trading Log** → Run workflow
+- 즉시 반영: Actions → **Hourly sync (trades + prices)** → Run workflow
 - 로컬: `NOTION_TOKEN=... python main.py [--dry-run]`
 
 ## 참고
