@@ -294,7 +294,7 @@ def rule_checks(trades: list[Trade], reports: list[StockReport], prices: PriceBo
             idx_ret = (k_now / k0 - 1) * 100 if (k_now and k0) else 0.0
             gap = (r.cur_price / r.avg_price - 1) * 100 - idx_ret
             if gap <= -10:
-                cut_targets.append(f"{r.name} 지수대비 {gap:+.0f}%p")
+                cut_targets.append(f"{r.name} 지수대비 {gap:+.1f}%p")
 
     held = [r for r in reports if r.held_qty > 0]
     held_value = sum((r.cur_price or r.avg_price) * r.held_qty for r in held) or 1
@@ -642,7 +642,7 @@ def diag_view(a: dict):
         ["👉 주도주 4조건 통과", "11주차",
          *[f"{sum(1 for c in ('c1', 'c2', 'c3', 'c4') if x[c])}/4 " + ("(주도주 ✅)" if all(x[c] for c in ('c1', 'c2', 'c3', 'c4')) else "(주도주 아님)") for x in ds]],
         ["손절선: 지수 대비 수익률", "14주차",
-         *[f"{stop_label(x['gap'])} {f(x['gap'], '{:+.0f}%p')} (나 {x['my_ret']:+.0f}% / 코스피200 {f(x['idx_ret'], '{:+.0f}%')})" for x in ds]],
+         *[f"{stop_label(x['gap'])} {f(x['gap'], '{:+.1f}%p')} (나 {x['my_ret']:+.0f}% / 코스피200 {f(x['idx_ret'], '{:+.0f}%')})" for x in ds]],
     ]
     parts = [("🔎 교수님 기준으로 본 남은 종목\n", True)]
     for x in ds:
