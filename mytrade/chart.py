@@ -101,9 +101,11 @@ def upload_png(png: bytes, token: str, path: str = CHART_PATH) -> str:
     return f"https://raw.githubusercontent.com/{CHART_REPO}/{CHART_BRANCH}/{path}?t={t}"
 
 
+PROF_TARGET = [("국내ETF", 40.0), ("국내ETF-해외", 60.0)]   # 11주차: 코스피200 40 / S&P500 30 + 나스닥100 30
+
+
 def render_ratio(holdings, trades) -> bytes:
-    """왼쪽: 지금 보유 종목별 비율 / 오른쪽: 지금까지 산 돈의 분류별 비율.
-    분류가 하나뿐이면 100% 한 덩어리라 볼 게 없어서, 종목별과 '산 돈 기준'을 같이 보여준다."""
+    """분류별 비율 3개를 같은 색으로 나란히: 교수님 목표 / 지금 내 보유 / 지금까지 산 돈."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
@@ -111,35 +113,41 @@ def render_ratio(holdings, trades) -> bytes:
         import koreanize_matplotlib  # noqa: F401
     except ImportError:
         pass
-    left = sorted(((h.name, h.value) for h in holdings if h.value > 0), key=lambda x: -x[1])
-    buy: dict[str, float] = {}
-    for t in trades:
-        if t.side == "매수":
-            buy[t.category or "미분류"] = buy.get(t.category or "미분류", 0) + t.qty * t.price
-    right = [(c, buy[c]) for c in CATEGORY_ORDER + sorted(k for k in buy if k not in CATEGORY_ORDER) if buy.get(c)]
-    stock_colors = ["#4C78A8", "#F58518", "#54A24B", "#B279A2", "#E45756", "#9D9D9D"]
 
-    fig, axes = plt.subplots(1, 2, figsize=(10, 5), dpi=150)
-    for ax, data, colors, title in (
-            (axes[0], left, stock_colors, "지금 들고 있는 것 (종목별)"),
-            (axes[1], right, [CATEGORY_COLORS.get(c, "#9D9D9D") for c, _ in right], "지금까지 산 돈 (분류별)")):
+    def by_cat(pairs):
+        sums: dict[str, float] = {}
+        for c, v in pairs:
+            sums[c or "미분류"] = sums.get(c or "미분류", 0) + v
+        order = CATEGORY_ORDER + sorted(k for k in sums if k not in CATEGORY_ORDER)
+        return [(c, sums[c]) for c in order if sums.get(c)]
+
+    held = by_cat((h.category, h.value) for h in holdings if h.value > 0)
+    bought = by_cat((t.category, t.qty * t.price) for t in trades if t.side == "매수")
+    stocks = sorted(((h.name, h.value) for h in holdings if h.value > 0), key=lambda x: -x[1])
+    hold_total = sum(v for _, v in stocks) or 1
+    panels = [
+        ("🎯 교수님 목표 (11주차)", PROF_TARGET, None),
+        ("🙋 지금 내 보유", held, [f"{n} {v / hold_total * 100:.0f}%" for n, v in stocks]),
+        ("🧾 지금까지 산 돈 (누적)", bought, []),
+    ]
+    fig, axes = plt.subplots(1, 3, figsize=(13, 5.4), dpi=150)
+    for ax, (title, data, notes) in zip(axes, panels):
         total = sum(v for _, v in data)
-        if total <= 0:
-            ax.text(0.5, 0.5, "없음", ha="center", va="center")
-            ax.axis("off")
-            continue
-        ax.pie([v for _, v in data], colors=colors[:len(data)], startangle=90, counterclock=False,
-               autopct=lambda p: f"{p:.1f}%" if p >= 4 else "", pctdistance=0.74,
+        cols = [CATEGORY_COLORS.get(c, "#9D9D9D") for c, _ in data]
+        ax.pie([v for _, v in data], colors=cols, startangle=90, counterclock=False,
+               autopct=lambda p: f"{p:.0f}%" if p >= 4 else "", pctdistance=0.74,
                wedgeprops={"width": 0.5, "edgecolor": "white"},
-               textprops={"fontsize": 10, "color": "white", "weight": "bold"})
-        ax.text(0, 0, f"합계\n{total:,.0f}원", ha="center", va="center", fontsize=10)
-        ax.set_title(title, fontsize=13, weight="bold")
-        ax.legend([f"{c}  {v:,.0f}원 ({v / total * 100:.1f}%)" for c, v in data], loc="upper center",
-                  bbox_to_anchor=(0.5, 0.02), ncol=1, fontsize=9, frameon=False)
+               textprops={"fontsize": 11, "color": "white", "weight": "bold"})
+        ax.set_title(title.replace("🎯 ", "").replace("🙋 ", "").replace("🧾 ", ""), fontsize=13, weight="bold")
+        if notes is None:   # 교수님 목표는 ETF 이름까지 풀어서
+            lines = ["국내ETF 40% (코스피200)", "국내ETF-해외 60% (S&P500 30 + 나스닥100 30)"]
+        else:
+            lines = [f"{c} {v / total * 100:.1f}%" for c, v in data] + [f"  └ {x}" for x in notes]
+        ax.text(0, -1.25, "\n".join(lines), ha="center", va="top", fontsize=9, color="#333333")
         ax.set_aspect("equal")
-    fig.suptitle("분류별 비율", fontsize=15, weight="bold")
-    fig.text(0.99, 0.01, f"갱신 {stamp()}", ha="right", fontsize=8, color="#888888")
-    fig.tight_layout(rect=(0, 0.03, 1, 0.95))
+    fig.suptitle("분류별 비율: 교수님 목표 vs 나", fontsize=15, weight="bold")
+    fig.tight_layout(rect=(0, 0.03, 1, 0.94))
+    fig.text(0.99, -0.06, f"갱신 {stamp()}", ha="right", fontsize=8, color="#888888")
     buf = io.BytesIO()
     fig.savefig(buf, format="png", facecolor="white", bbox_inches="tight")
     plt.close(fig)
