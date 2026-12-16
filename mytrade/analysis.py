@@ -422,10 +422,11 @@ def report_view(a: dict):
     summary = [(f"📊 {len(rs)}종목 사서 {n_sold}종목 팔고, {len(rs) - n_sold}종목 남김\n", True),
                ("💰 팔아서 번 돈 ", False), (f"{sw(realized)}원", True), ("   💸 끝까지 들고 있다가 잃은 돈 ", False),
                (f"{sw(unreal)}원", True), ("\n", False),
-               ("🔍 '내가 팔면 오른다'? → 판 뒤에 오른 건 ", False), (f"{len(sold)}종목 중 {up}종목", True),
-               (". " + ("판 종목은 전부 판 뒤에 더 떨어졌다. 판 게 아니라 안 판 게 문제였다." if up == 0 else
-                        "판 뒤에 대부분 더 떨어졌다. 문제는 안 판 종목이었다." if up <= len(sold) / 2
-                        else "진짜였다. 너무 일찍 팔았다."), False)]
+               ("🔍 친구들 피셜 \"너가 팔면 오른다\" → 판 뒤에 오른 건 ", False), (f"{len(sold)}종목 중 {up}종목", True),
+               ("\n", False),
+               ("🙅 친구들이 틀렸다. 똥손은 '팔 때'가 아니라 '안 팔 때'였다." if up == 0 else
+                "🤔 대부분은 판 뒤에 떨어졌다. 똥손은 '안 팔 때'였다." if up <= len(sold) / 2
+                else "😱 친구들 말이 맞았다. 너무 일찍 팔았다.", up <= len(sold) / 2)]
     return summary, [(head, rows)]
 
 
@@ -445,7 +446,7 @@ def prof_view(a: dict):
                   won(SEED), "ETF 3종", "-", "-", won(pf), f"{(pf / SEED - 1) * 100:+.1f}%"])
     rows1.append(["🙋 비교: 내 실제 계좌", "-", "-", "27번 사고팜", won(SEED), "12종목", "-", "-",
                   won(me), f"{(me / SEED - 1) * 100:+.1f}%"])
-    head2 = ["교수님 규칙", "강의", "교수님 방식", "내 기록", "나", "왜 못 지켰나 (이번 학기의 나)"]
+    head2 = ["교수님 규칙", "강의", "교수님 방식", "내 기록", "나", "왜 못 지켰나 (올해의 나)"]
     passed = sum(1 for r in a["rules"] if r[4] == "✅")
     callout = [("📚 같은 100만 원, 교수님 방식이었다면\n", True),
                ("교수님 방식 ", False), (f"{(pf / SEED - 1) * 100:+.1f}%", True), (f"  ({', '.join(parts)})\n", False),
