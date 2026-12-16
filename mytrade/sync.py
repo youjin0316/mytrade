@@ -421,7 +421,8 @@ def sync_analysis(n: Notion, trades: list[Trade], log=print) -> None:
             line = n.append(PAGE_ID, [{"type": "heading_3", "heading_3": {"rich_text": [rt(summary)]}}],
                             after=heading["id"])[0]
         existing = [b for b in body if b["type"] == "table"]
-        prev = line["id"]
+        image0 = next((b for b in body if b["type"] == "image"), None)
+        prev = image0["id"] if image0 else line["id"]   # 표는 요약 → 차트 다음에 온다
         for i, (head, rows) in enumerate(tables):   # 표가 여러 개면 순서대로, 없으면 이전 표 뒤에 추가
             if i < len(existing) and existing[i]["table"]["table_width"] == len(head):
                 sync_table(n, existing[i], head, rows, log)
