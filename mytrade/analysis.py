@@ -446,7 +446,7 @@ def prof_view(a: dict):
                   won(SEED), "ETF 3종", "-", "-", won(pf), f"{(pf / SEED - 1) * 100:+.1f}%"])
     rows1.append(["🙋 비교: 내 실제 계좌", "-", "-", "27번 사고팜", won(SEED), "12종목", "-", "-",
                   won(me), f"{(me / SEED - 1) * 100:+.1f}%"])
-    head2 = ["교수님 규칙", "강의", "교수님 방식", "내 기록", "나", "왜 못 지켰나 (올해의 나)"]
+    head2 = ["교수님 규칙", "강의", "교수님 방식", "내 기록", "나", "왜 이렇게 됐나 (올해의 나)"]
     passed = sum(1 for r in a["rules"] if r[4] == "✅")
     callout = [("📚 같은 100만 원, 교수님 방식이었다면\n", True),
                ("교수님 방식 ", False), (f"{(pf / SEED - 1) * 100:+.1f}%", True), (f"  ({', '.join(parts)})\n", False),
@@ -537,7 +537,7 @@ def chart_prof(a: dict) -> bytes:
     pct = lambda xs: [(x / SEED - 1) * 100 for x in xs]
     fig, ax = plt.subplots(figsize=(10, 5.2), dpi=150)
     for ys, lab, c, w in ((a["prof"], "교수님 방식 (매달 지수 ETF 4:3:3, 안 팔기)", C_PROF, 2.2),
-                          (a["dep"], f"예금 연 {DEPOSIT_RATE * 100:.0f}%", C_DEP, 1.4),
+                          (a["dep"], f"예금 연 {DEPOSIT_RATE * 100:.0f}% (9주차 요구수익)", C_DEP, 1.4),
                           (a["mine"], "내 실제 계좌", C_ME, 2.2)):
         p = pct(ys)
         ax.plot(days, p, color=c, lw=w, label=lab)
