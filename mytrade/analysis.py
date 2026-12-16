@@ -19,16 +19,16 @@ from .timeutil import now_kst, stamp
 # ---------------- 나의 설정 ----------------
 SEED = 1_000_000                    # 처음 넣은 돈(시드)
 TRIP_GOAL = 1_500_000               # 호주 가서 '놀 돈' 목표 (항공·숙소는 이미 결제 완료)
-TRIP_START = date(2027, 2, 11)      # 호주 출발 (시드니 → 브리즈번·골드코스트)
+TRIP_START = date(2027, 2, 11)      # 호주 출발
 TRIP_END = date(2027, 2, 18)
 TRIP_DAYS = (TRIP_END - TRIP_START).days + 1
 AUD_SYMBOLS = ["AUDKRW=X", "AUD/KRW"]   # 호주달러 환율 (야후 기호 먼저 시도)
 # 호주에서 하고 싶은 것 (호주달러, 2026년 12월 기준 평균·정가. 실제 가격은 가게·날짜마다 다름)
-WISHLIST = [("☕ 플랫화이트 한 잔", "어디서나", 5, "잔"),              # 시드니 평균 약 A$4.95 (SmallFlatWhite, 2026.11)
-            ("🍫 팀탐 한 봉지 (200g)", "마트", 6, "봉지"),           # 울워스 정가 A$6
-            ("🥑 시드니 카페 브런치", "시드니", 28, "번"),            # 시드니 브런치 보통 A$28
-            ("🎭 오페라하우스 안에 들어가 보기", "시드니", 50, "번"),  # 가이드 투어 사전예약 A$50
-            ("🐨 코알라 보고 캥거루 밥 주기", "브리즈번", 63, "번")]   # 론파인 코알라 보호구역 성인 A$63
+WISHLIST = [("☕ 매일 아침 플랫화이트", 5, "잔"),            # 시드니 평균 약 A$4.95 (SmallFlatWhite, 2026.11)
+            ("🍫 팀탐 한 봉지 (200g)", 6, "봉지"),           # 울워스 정가 A$6
+            ("🥑 카페 브런치", 28, "번"),                    # 시드니 브런치 보통 A$28
+            ("🐨 코알라 보고 캥거루 밥 주기", 63, "번"),       # 론파인 코알라 보호구역 성인 A$63
+            ("🐾 쿼카랑 셀카 찍으러 섬 가기", 87.5, "번")]     # 로트네스트 섬 왕복 배+입장료 A$87.50
 
 # FLEX 등급 (놀 돈 기준)
 FLEX_LEVELS = [(1_500_000, "💎 F L E X 💎"), (1_200_000, "✨ Flex ✨"), (900_000, "flex"), (0, "fl…ex 🥲")]
@@ -353,14 +353,14 @@ def trip_view(a: dict):
         ["목표 150만 원 (💎FLEX) 달성률", f"{me / TRIP_GOAL * 100:.1f}%", f"{pf / TRIP_GOAL * 100:.1f}%"],
         ["시드 100만 원 대비", f"{(me / SEED - 1) * 100:+.1f}%", f"{(pf / SEED - 1) * 100:+.1f}%"],
     ]
-    head2 = ["호주에서 하고 싶은 것", "어디서", "가격", "지금 내 돈으로", "교수님 방식이었다면", "😭 잃은 돈이면"]
+    head2 = ["호주에서 하고 싶은 것", "가격", "지금 내 돈으로", "교수님 방식이었다면", "😭 잃은 돈이면"]
     rows2 = []
-    for name, city, p, unit in WISHLIST:
+    for name, p, unit in WISHLIST:
         krw = p * aud if aud else None
         cnt = lambda x: f"{x / krw:,.0f}{unit}" if krw else "-"
-        rows2.append([name, city, f"A${p:g} (≈{won(krw)}원)" if krw else f"A${p:g}", cnt(me), cnt(pf), cnt(lost)])
+        rows2.append([name, f"A${p:g} (≈{won(krw)}원)" if krw else f"A${p:g}", cnt(me), cnt(pf), cnt(lost)])
     dtxt = f"D-{dday}" if dday > 0 else ("여행 중!" if a["today"] <= TRIP_END else "다녀옴")
-    brunch = next((p for n, _, p, _ in WISHLIST if "브런치" in n), 28)
+    brunch = next((p for n, p, _ in WISHLIST if "브런치" in n), 28)
     lost_txt = f"잃은 돈 = 브런치 {lost / (brunch * aud):.0f}번" if aud else ""
     summary = (f"✈️ {dtxt}  |  지금 FLEX 등급: {flex_level(me)}  |  놀 돈 {ad(me)}, 하루 {ad(me / TRIP_DAYS)}  |  "
                f"{lost_txt}")
@@ -455,7 +455,7 @@ def chart_trip(a: dict) -> bytes:
     ax.set_xlim(0, TRIP_GOAL * 1.25)
     ax.set_ylim(-0.6, 1.6)
     ax.xaxis.set_major_formatter(lambda x, _: f"{x / 10000:.0f}만")
-    ax.set_title(f"호주 가서 놀 돈 (시드니·골드코스트, {TRIP_START:%m/%d} 출발 D-{max(dday, 0)})",
+    ax.set_title(f"호주 가서 놀 돈 ({TRIP_START:%m/%d} 출발, D-{max(dday, 0)})",
                  fontsize=14, weight="bold", loc="left")
     fig.tight_layout(rect=(0, 0.04, 1, 1))
     return _png(fig)
