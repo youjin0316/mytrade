@@ -8,7 +8,7 @@ from __future__ import annotations
 import os
 
 from . import analysis
-from .chart import category_totals, render_png, upload_png
+from .chart import category_totals, render_png, render_ratio, upload_png
 from .holdings import Holding, Trade, build_holdings, summarize
 from .notion import Notion, copy_rich, norm, plain, prop_num, prop_text, rt
 from .prices import fetch_prices
@@ -259,10 +259,11 @@ def run(token: str, dry_run: bool = False, log=print) -> None:
     if dry_run:
         a = analysis.analyze(trades, log=log)
         for _, view, _, _ in analysis.SECTIONS:
-            summary, head, rows = view(a)
+            summary, tables = view(a)
             log(summary)
-            for r in rows:
-                log("  " + " | ".join(r))
+            for _, rows in tables:
+                for r in rows:
+                    log("  " + " | ".join(r))
         log("[dry-run] Notion에는 쓰지 않았습니다.")
         return
 
@@ -292,7 +293,7 @@ def run(token: str, dry_run: bool = False, log=print) -> None:
         n.append(PAGE_ID, new, after=anchor["id"] if anchor else None)
 
     # 4) 분류별 비율 (보유주식 표 아래)
-    sync_ratio_section(n, holdings, log)
+    sync_ratio_section(n, holdings, log, trades)
 
     # 5) 보유주식 DB
     hold_db = ensure_hold_db(n, layout, log)
@@ -306,7 +307,7 @@ def run(token: str, dry_run: bool = False, log=print) -> None:
     log("완료")
 
 
-def sync_ratio_section(n: Notion, holdings: list[Holding], log=print) -> None:
+def sync_ratio_section(n: Notion, holdings: list[Holding], log=print, trades: list[Trade] | None = None) -> None:
     """차트 이미지를 mychart에 덮어쓰고, Notion 이미지 블록 링크만 바꾼다."""
     token = os.environ.get("GH_CHART_TOKEN")
     if not token:
@@ -316,7 +317,8 @@ def sync_ratio_section(n: Notion, holdings: list[Holding], log=print) -> None:
     for c, v in totals:
         log(f"  {c}: {won(v)}원")
     try:
-        url = upload_png(render_png(totals), token)
+        png = render_ratio(holdings, trades) if trades else render_png(totals)
+        url = upload_png(png, token)
     except Exception as e:
         log(f"[warn] 분류별 비율 차트 업로드 실패: {e}")
         return
@@ -406,7 +408,7 @@ def sync_analysis(n: Notion, trades: list[Trade], log=print) -> None:
     a = analysis.analyze(trades, log=log)
     token = os.environ.get("GH_CHART_TOKEN")
     for keyword, view, chart, fname in analysis.SECTIONS:
-        summary, head, rows = view(a)
+        summary, tables = view(a)
         log(summary)
         heading, body = section_blocks(n.children(PAGE_ID), keyword)
         if not heading:
@@ -418,11 +420,16 @@ def sync_analysis(n: Notion, trades: list[Trade], log=print) -> None:
         else:
             line = n.append(PAGE_ID, [{"type": "heading_3", "heading_3": {"rich_text": [rt(summary)]}}],
                             after=heading["id"])[0]
-        table = next((b for b in body if b["type"] == "table"), None)
-        if table:
-            sync_table(n, table, head, rows, log)
-        else:
-            n.append(PAGE_ID, [table_block(head, rows)], after=line["id"])
+        existing = [b for b in body if b["type"] == "table"]
+        prev = line["id"]
+        for i, (head, rows) in enumerate(tables):   # 표가 여러 개면 순서대로, 없으면 이전 표 뒤에 추가
+            if i < len(existing) and existing[i]["table"]["table_width"] == len(head):
+                sync_table(n, existing[i], head, rows, log)
+                prev = existing[i]["id"]
+                continue
+            if i < len(existing):                      # 열 구성이 바뀐 표는 새로 만든다
+                n.delete_block(existing[i]["id"])
+            prev = n.append(PAGE_ID, [table_block(head, rows)], after=prev)[0]["id"]
         if not token:
             log("[warn] GH_CHART_TOKEN이 없어 차트는 건너뜁니다.")
             continue

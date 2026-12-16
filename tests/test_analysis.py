@@ -8,7 +8,8 @@ from mytrade import sync
 from mytrade.holdings import Trade
 
 DAYS = pd.bdate_range("2026-04-01", "2026-12-15")
-FLAT = {"AAA": 100, "BBB": 200, "102110": 1000, "360750": 1000, "367380": 1000, "KS200": 500, "USD/KRW": 1400}
+FLAT = {"AAA": 100, "BBB": 200, "102110": 1000, "360750": 1000, "367380": 1000, "KS200": 500,
+        "USD/KRW": 1400, "AUD/KRW": 1000}
 
 
 def loader(px):
@@ -54,11 +55,11 @@ def test_professor_buys_whole_shares_433():
 def test_rules_and_views():
     a = A.analyze(trades(), A.PriceBook(date(2026, 4, 14), loader(dict(FLAT, AAA=80))), today=date(2026, 12, 16))
     rules = {r[0]: r for r in a["rules"]}
-    assert rules["수익 실현 매도 금지"][2] == "수익 실현 매도 2번" and rules["수익 실현 매도 금지"][3] == "❌"
-    assert rules["3대 지수 ETF 중심 (4:3:3)"][3] == "❌"
+    assert rules["수익 실현 매도 금지"][3] == "수익 실현 매도 2번" and rules["수익 실현 매도 금지"][4] == "❌"
+    assert rules["3대 지수 ETF 중심 (4:3:3)"][2] == "지수 ETF 100%" and rules["3대 지수 ETF 중심 (4:3:3)"][4] == "❌"
     for _, view, chart, _ in A.SECTIONS:
-        summary, head, rows = view(a)
-        assert summary and all(len(r) == len(head) for r in rows)
+        summary, tables = view(a)
+        assert summary and all(len(r) == len(head) for head, rows in tables for r in rows)
         assert chart(a)[:4] == b"\x89PNG"
 
 
@@ -70,7 +71,7 @@ def test_sync_analysis_updates_sections(monkeypatch):
             blk("heading_2", "📊 내 매매 성적표"), blk("heading_3", "옛 요약"),
             {"id": "t2", "type": "table", "table": {"table_width": 9}},
             blk("heading_2", "📚 교수님 말대로 했다면?"), blk("heading_3", "옛 요약"),
-            {"id": "t3", "type": "table", "table": {"table_width": 4}},
+            {"id": "t3", "type": "table", "table": {"table_width": 4}},   # 예전 4열 → 새 표로 교체돼야 함
             {"id": "db", "type": "child_database", "child_database": {"title": "매매일기"}}]
     fake = FakeNotion({"children": {P: page, "t1": [], "t2": [], "t3": []}, "schema": {}, "rows": {}})
     real = A.analyze
@@ -81,6 +82,8 @@ def test_sync_analysis_updates_sections(monkeypatch):
     for _ in range(2):   # 두 번 돌려도 이미지·표가 늘어나지 않아야 함
         sync.sync_analysis(fake, trades(), log=lambda *a: None)
     types = [b["type"] for b in fake.st["children"][P]]
-    assert types.count("image") == 3 and types.count("table") == 3
+    assert types.count("image") == 3 and types.count("table") == 5   # 호주 2개 + 성적표 1개 + 교수님 2개
+    trip = [b for b in fake.st["children"][P] if b["type"] == "table"][1]
+    assert len(fake.st["children"][trip["id"]]) == 1 + len(A.WISHLIST)
     assert "D-57" in "".join(r["plain_text"] for r in fake.st["children"][P][2]["heading_3"]["rich_text"])
     assert len(fake.st["children"]["t2"]) == 1 + 2 + 1   # 헤더 + 종목 2 + 합계

@@ -18,15 +18,24 @@ from .timeutil import now_kst, stamp
 
 # ---------------- 나의 설정 ----------------
 SEED = 1_000_000                    # 처음 넣은 돈(시드)
-TRIP_GOAL = 1_500_000               # 호주 여행 목표 금액 (항공 + 숙소 7박 + 생활비)
-TRIP_START = date(2027, 2, 11)      # 호주 출발
+TRIP_GOAL = 1_500_000               # 호주 가서 '놀 돈' 목표 (항공·숙소는 이미 결제 완료)
+TRIP_START = date(2027, 2, 11)      # 호주 출발 (시드니 → 브리즈번·골드코스트)
 TRIP_END = date(2027, 2, 18)
+TRIP_DAYS = (TRIP_END - TRIP_START).days + 1
+AUD = "AUD/KRW"                     # 호주달러 환율 (실시간 조회)
+# 호주에서 하고 싶은 것 (성인 1인 가격, 호주달러. 2026년 12월 각 예약 사이트 기준, 바뀔 수 있음)
+WISHLIST = [("오페라하우스 가이드 투어", "시드니", 50),
+            ("하버브리지 등반 (BridgeClimb)", "시드니", 354),
+            ("무비월드 1일권", "골드코스트", 119),
+            ("서퍼스파라다이스 서핑 강습 2시간", "골드코스트", 84),
+            ("플랫화이트 한 잔 (대략)", "어디서나", 5.5)]
 DEPOSIT_RATE = 0.03                 # 비교용 예금 금리(연)
 
 # 교수님 포트폴리오 (11주차 4.4: 코스피200 40%, S&P500 30%, 나스닥100 30%)
 PROF = [("TIGER 200", "102110", 0.40),
         ("TIGER 미국S&P500", "360750", 0.30),
         ("ACE 미국나스닥100", "367380", 0.30)]
+SHORT = {"102110": "코스피200", "360750": "S&P500", "367380": "나스닥100"}
 # 3대 지수를 따라가는 ETF (S&P500 환헤지형 포함)
 INDEX_ETFS = {"102110", "069500", "360750", "448290", "367380", "133690", "379800"}
 KOSPI200 = "KS200"
@@ -217,25 +226,20 @@ def deposit_equity(days: list[date]) -> list[float]:
 
 # ---------------- ③ 교수님 규칙 체크 ----------------
 def rule_checks(trades: list[Trade], reports: list[StockReport], prices: PriceBook,
-                today: date, my_now: float) -> list[list[str]]:
+                today: date, my_now: float, plan: list[dict] | None = None,
+                prof_now: float | None = None) -> list[list[str]]:
+    """[규칙, 강의, 교수님 방식, 내 기록, 나 ✅/❌]"""
     buys = [t for t in trades if t.side == "매수"]
     sells = [t for t in trades if t.side == "매도"]
     total_buy = sum(t.qty * t.price for t in buys) or 1
-    idx_buy = sum(t.qty * t.price for t in buys if t.ticker in INDEX_ETFS)
-    idx_ratio = idx_buy / total_buy * 100
+    idx_ratio = sum(t.qty * t.price for t in buys if t.ticker in INDEX_ETFS) / total_buy * 100
 
     first = min(d(t.date) for t in trades)
     months_all = (today.year - first.year) * 12 + today.month - first.month + 1
     months_buy = len({t.date[:7] for t in buys})
+    profit_sells = sum(1 for t in sells if t.price > _avg_before(trades, t))
 
-    rep = {r.ticker: r for r in reports}
-    profit_sells = 0
-    for t in sells:   # 매도 단가가 그때 평균단가보다 높으면 수익 실현 매도
-        r = rep.get(t.ticker)
-        if r and t.price > _avg_before(trades, t):
-            profit_sells += 1
-
-    k_now, k0 = prices.last(KOSPI200), None
+    k_now = prices.last(KOSPI200)
     cut_targets = []
     for r in reports:
         if r.held_qty > 0 and r.cur_price:
@@ -251,16 +255,24 @@ def rule_checks(trades: list[Trade], reports: list[StockReport], prices: PriceBo
     top_w = ((top.cur_price or top.avg_price) * top.held_qty / held_value * 100) if top else 0
 
     years = max((today - first).days, 1) / 365
-    my_ret = (my_now / SEED) ** (1 / years) - 1 if my_now > 0 else -1
+    ann = lambda v: ((v / SEED) ** (1 / years) - 1) * 100 if v and v > 0 else -100.0
+    my_ret = ann(my_now)
+    plan = plan or []
+    pv = [x["qty"] * (x["cur_price"] or x["buy_price"] or 0) for x in plan]
+    p_top = max(pv) / sum(pv) * 100 if pv and sum(pv) else 0
+    p_ret = ann(prof_now) if prof_now else None
     ok = lambda b: "✅" if b else "❌"
     return [
-        ["3대 지수 ETF 중심 (4:3:3)", "11·14주차", f"산 돈 중 지수 ETF {idx_ratio:.1f}%", ok(idx_ratio >= 50)],
-        ["매달 꾸준히 적립식", "10주차", f"{months_all}개월 중 {months_buy}개월만 매수", ok(months_buy >= months_all * 0.8)],
-        ["수익 실현 매도 금지", "14주차", f"수익 실현 매도 {profit_sells}번", ok(profit_sells == 0)],
-        ["종목은 지수대비 -10%면 손절", "14주차",
+        ["3대 지수 ETF 중심 (4:3:3)", "11·14주차", "지수 ETF 100%", f"산 돈 중 지수 ETF {idx_ratio:.1f}%", ok(idx_ratio >= 50)],
+        ["매달 꾸준히 적립식", "10주차", "이 비교는 첫날 한 번에 매수", f"{months_all}개월 중 {months_buy}개월만 매수",
+         ok(months_buy >= months_all * 0.8)],
+        ["수익 실현 매도 금지", "14주차", "매도 0번", f"수익 실현 매도 {profit_sells}번", ok(profit_sells == 0)],
+        ["종목은 지수대비 -10%면 손절", "14주차", "지수 ETF라 손절 없음",
          ", ".join(cut_targets) + " 보유 중" if cut_targets else "해당 없음", ok(not cut_targets)],
-        ["한 상품 50% 초과 금지", "11주차", f"{top.name if top else '-'} {top_w:.0f}%", ok(top_w <= 50)],
-        ["목표 수익률 연 10%", "14주차", f"연 환산 {my_ret * 100:+.1f}%", ok(my_ret >= 0.10)],
+        ["한 상품 50% 초과 금지", "11주차", f"가장 큰 상품 {p_top:.0f}%",
+         f"{top.name if top else '-'} {top_w:.0f}%", ok(top_w <= 50)],
+        ["목표 수익률 연 10%", "14주차", f"연 환산 {p_ret:+.1f}%" if p_ret is not None else "-",
+         f"연 환산 {my_ret:+.1f}%", ok(my_ret >= 10)],
     ]
 
 
@@ -290,9 +302,10 @@ def analyze(trades: list[Trade], prices: PriceBook | None = None, today: date | 
     plan = professor_plan(prices, start)
     prof = professor_equity(plan, prices, days)
     dep = deposit_equity(days)
-    rules = rule_checks(trades, reports, prices, today, mine[-1])
+    rules = rule_checks(trades, reports, prices, today, mine[-1], plan, prof[-1])
     return {"today": today, "start": start, "reports": reports, "days": days, "mine": mine,
-            "prof": prof, "dep": dep, "plan": plan, "rules": rules}
+            "prof": prof, "dep": dep, "plan": plan, "rules": rules, "aud": prices.last(AUD),
+            "px": prices.on}
 
 
 # ---------------- 표 행 + 요약 문장 ----------------
@@ -304,24 +317,34 @@ def sw(x: float) -> str:
     return f"{x:+,.0f}"
 
 
-def trip_view(a: dict) -> tuple[str, list[str], list[list[str]]]:
+def trip_view(a: dict) -> tuple[str, list[tuple[list[str], list[list[str]]]]]:
     dday = (TRIP_START - a["today"]).days
-    me, pf = a["mine"][-1], a["prof"][-1]
-    head = ["항목", "내 실제 계좌", "교수님 방식이었다면"]
-    rows = [
-        ["지금 금액", f"{won(me)}원", f"{won(pf)}원"],
-        ["목표 달성률", f"{me / TRIP_GOAL * 100:.1f}%", f"{pf / TRIP_GOAL * 100:.1f}%"],
+    me, pf, aud = a["mine"][-1], a["prof"][-1], a.get("aud")
+    lost = max(SEED - me, 0)
+    ad = lambda krw: f"A${krw / aud:,.0f}" if aud else "-"
+    head1 = ["항목", "내 실제 계좌", "교수님 방식이었다면"]
+    rows1 = [
+        ["지금 놀 돈", f"{won(me)}원", f"{won(pf)}원"],
+        ["호주달러로", ad(me), ad(pf)],
+        [f"하루에 쓸 수 있는 돈 ({TRIP_DAYS}일)", f"{won(me / TRIP_DAYS)}원 ({ad(me / TRIP_DAYS)})",
+         f"{won(pf / TRIP_DAYS)}원 ({ad(pf / TRIP_DAYS)})"],
+        ["목표 150만 원 달성률", f"{me / TRIP_GOAL * 100:.1f}%", f"{pf / TRIP_GOAL * 100:.1f}%"],
         ["목표까지 남은 돈", f"{won(max(TRIP_GOAL - me, 0))}원", f"{won(max(TRIP_GOAL - pf, 0))}원"],
-        ["출발까지 필요한 수익률", f"{(TRIP_GOAL / me - 1) * 100:+.0f}%", f"{(TRIP_GOAL / pf - 1) * 100:+.0f}%"],
-        ["시드 대비", f"{(me / SEED - 1) * 100:+.1f}%", f"{(pf / SEED - 1) * 100:+.1f}%"],
+        ["시드 100만 원 대비", f"{(me / SEED - 1) * 100:+.1f}%", f"{(pf / SEED - 1) * 100:+.1f}%"],
     ]
+    head2 = ["호주에서 하고 싶은 것", "도시", "가격", "지금 내 돈으로", "교수님 방식이었다면", "잃은 돈이면"]
+    rows2 = []
+    for name, city, p in WISHLIST:
+        krw = p * aud if aud else None
+        cnt = lambda x: f"{x / krw:.1f}번" if krw else "-"
+        rows2.append([name, city, f"A${p:g} (≈{won(krw)}원)" if krw else f"A${p:g}", cnt(me), cnt(pf), cnt(lost)])
     dtxt = f"D-{dday}" if dday > 0 else ("여행 중!" if a["today"] <= TRIP_END else "다녀옴")
-    summary = (f"✈️ {dtxt}  |  목표 {won(TRIP_GOAL)}원  |  지금 {won(me)}원 ({me / TRIP_GOAL * 100:.0f}%)  |  "
-               f"교수님 방식이었다면 {won(pf)}원 ({pf / TRIP_GOAL * 100:.0f}%)")
-    return summary, head, rows
+    summary = (f"✈️ {dtxt}  |  놀 돈 {won(me)}원 = {ad(me)}, 하루 {ad(me / TRIP_DAYS)}  |  "
+               f"목표 {me / TRIP_GOAL * 100:.0f}%  |  교수님 방식이었다면 하루 {ad(pf / TRIP_DAYS)}")
+    return summary, [(head1, rows1), (head2, rows2)]
 
 
-def report_view(a: dict) -> tuple[str, list[str], list[list[str]]]:
+def report_view(a: dict):
     rs, today = a["reports"], a["today"]
     head = ["종목", "처음 산 날", "판 날", "보유일", "산 돈", "손익", "수익률", "상태", "판 뒤 주가"]
     rows = []
@@ -341,16 +364,29 @@ def report_view(a: dict) -> tuple[str, list[str], list[list[str]]]:
     summary = (f"📊 {len(rs)}종목 중 {sum(1 for r in rs if r.held_qty == 0)}개 매도  |  "
                f"팔아서 번 돈 {sw(realized)}원  |  들고 있는 손실 {sw(unreal)}원  |  "
                f"팔고 나서 오른 종목 {up}/{len(sold)}개")
-    return summary, head, rows
+    return summary, [(head, rows)]
 
 
-def prof_view(a: dict) -> tuple[str, list[str], list[list[str]]]:
-    me, pf = a["mine"][-1], a["prof"][-1]
-    passed = sum(1 for r in a["rules"] if r[3] == "✅")
-    head = ["교수님 규칙", "강의", "내 기록", "결과"]
-    summary = (f"📚 내 계좌 {(me / SEED - 1) * 100:+.1f}%  vs  교수님 방식 {(pf / SEED - 1) * 100:+.1f}%  |  "
-               f"차이 {sw(pf - me)}원  |  규칙 지킴 {passed}/{len(a['rules'])}")
-    return summary, head, a["rules"]
+def prof_view(a: dict):
+    me, pf, plan = a["mine"][-1], a["prof"][-1], a["plan"]
+    start = a["start"]
+    head1 = ["교수님 포트폴리오", "비중", f"{start:%m/%d} 가격", "산 수량", "산 돈", "지금 가격", "지금 금액", "수익률"]
+    rows1, parts = [], []
+    for x in plan:
+        now = (x["cur_price"] or x["buy_price"] or 0) * x["qty"]
+        r = (now / x["cost"] - 1) * 100 if x["cost"] else 0
+        parts.append(f"{SHORT.get(x['ticker'], x['name'])} {r:+.0f}%")
+        rows1.append([x["name"], f"{x['weight'] * 100:.0f}%", won(x["buy_price"] or 0), f"{x['qty']}주",
+                      won(x["cost"]), won(x["cur_price"] or 0), won(now), f"{r:+.1f}%"])
+    left = SEED - sum(x["cost"] for x in plan)
+    rows1.append(["남은 현금 (1주 단위로 사고 남은 돈)", "", "", "", won(left), "", won(left), ""])
+    rows1.append(["합계 (교수님 방식)", "100%", "", "", won(SEED), "", won(pf), f"{(pf / SEED - 1) * 100:+.1f}%"])
+    rows1.append(["비교: 내 실제 계좌", "", "", "", won(SEED), "", won(me), f"{(me / SEED - 1) * 100:+.1f}%"])
+    head2 = ["교수님 규칙", "강의", "교수님 방식", "내 기록", "나"]
+    passed = sum(1 for r in a["rules"] if r[-1] == "✅")
+    summary = (f"📚 교수님 방식 {(pf / SEED - 1) * 100:+.1f}% ({', '.join(parts)})  vs  내 계좌 {(me / SEED - 1) * 100:+.1f}%  |  "
+               f"차이 {sw(pf - me)}원  |  내가 지킨 규칙 {passed}/{len(a['rules'])}")
+    return summary, [(head1, rows1), (head2, a["rules"])]
 
 
 # ---------------- 차트 ----------------
@@ -383,17 +419,19 @@ def chart_trip(a: dict) -> bytes:
     labels, vals, cols = ["교수님 방식이었다면", "내 실제 계좌"], [pf, me], [C_PROF, C_ME]
     ax.barh(labels, [TRIP_GOAL] * 2, color="#EEEEF0", height=0.55)
     bars = ax.barh(labels, vals, color=cols, height=0.55)
+    aud = a.get("aud")
     for b, v in zip(bars, vals):
+        extra = f"  ·  A\\${v / aud:,.0f}, 하루 A\\${v / aud / TRIP_DAYS:,.0f}" if aud else ""
         ax.text(v + TRIP_GOAL * 0.01, b.get_y() + b.get_height() / 2,
-                f"{v:,.0f}원  ({v / TRIP_GOAL * 100:.0f}%)", va="center", fontsize=11, weight="bold")
+                f"{v:,.0f}원 ({v / TRIP_GOAL * 100:.0f}%){extra}", va="center", fontsize=10.5, weight="bold")
     ax.axvline(SEED, color=C_DEP, ls=":", lw=1.5)
     ax.text(SEED, 1.42, " 시드 100만", ha="left", fontsize=9, color=C_DEP)
     ax.axvline(TRIP_GOAL, color=C_GOAL, ls="--", lw=1.5)
     ax.text(TRIP_GOAL, 1.42, f" 목표 {TRIP_GOAL / 10000:.0f}만", ha="left", fontsize=9)
-    ax.set_xlim(0, TRIP_GOAL * 1.15)
+    ax.set_xlim(0, TRIP_GOAL * 1.25)
     ax.set_ylim(-0.6, 1.6)
     ax.xaxis.set_major_formatter(lambda x, _: f"{x / 10000:.0f}만")
-    ax.set_title(f"호주 여행 목표 달성률  (출발 {TRIP_START:%m/%d}, D-{max(dday, 0)})",
+    ax.set_title(f"호주 가서 놀 돈 (시드니·골드코스트, {TRIP_START:%m/%d} 출발 D-{max(dday, 0)})",
                  fontsize=14, weight="bold", loc="left")
     fig.tight_layout(rect=(0, 0.04, 1, 1))
     return _png(fig)
@@ -429,7 +467,7 @@ def chart_prof(a: dict) -> bytes:
     plt = _plt()
     days = a["days"]
     pct = lambda xs: [(x / SEED - 1) * 100 for x in xs]
-    fig, ax = plt.subplots(figsize=(10, 4.6), dpi=150)
+    fig, ax = plt.subplots(figsize=(10, 5.2), dpi=150)
     for ys, lab, c, w in ((a["prof"], "교수님 방식 (지수 ETF 4:3:3, 안 팔기)", C_PROF, 2.2),
                           (a["dep"], f"예금 연 {DEPOSIT_RATE * 100:.0f}%", C_DEP, 1.4),
                           (a["mine"], "내 실제 계좌", C_ME, 2.2)):
@@ -437,10 +475,18 @@ def chart_prof(a: dict) -> bytes:
         ax.plot(days, p, color=c, lw=w, label=lab)
         ax.annotate(f"{p[-1]:+.1f}%", (days[-1], p[-1]), xytext=(6, 0), textcoords="offset points",
                     color=c, fontsize=10, weight="bold", va="center")
+    etf_colors = ["#86EAD4", "#A5D8FF", "#C2B5F5"]
+    for x, c in zip(a["plan"], etf_colors):   # 교수님 포트폴리오 안의 ETF 3개 각각
+        if not x["buy_price"]:
+            continue
+        ys = [((a["px"](x["ticker"], day) or x["buy_price"]) / x["buy_price"] - 1) * 100 for day in days]
+        ax.plot(days, ys, color=c, lw=1.2, ls="--", label=f"└ {x['name']} ({x['weight'] * 100:.0f}%)")
+        ax.annotate(f"{ys[-1]:+.0f}%", (days[-1], ys[-1]), xytext=(6, 0), textcoords="offset points",
+                    color="#666666", fontsize=8, va="center")
     ax.axhline(0, color="#BBBBBB", lw=1)
     ax.yaxis.set_major_formatter(lambda y, _: f"{y:+.0f}%")
-    ax.set_title("시드 100만 원, 내 방식 vs 교수님 방식", fontsize=14, weight="bold", loc="left")
-    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=3, fontsize=9, frameon=False)
+    ax.set_title("시드 100만 원, 내 방식 vs 교수님 방식 (점선 = 교수님 포트폴리오 속 ETF 각각)", fontsize=14, weight="bold", loc="left")
+    ax.legend(loc="upper center", bbox_to_anchor=(0.5, -0.12), ncol=3, fontsize=8.5, frameon=False)
     ax.xaxis.set_major_formatter(__import__("matplotlib.dates", fromlist=["x"]).DateFormatter("%y.%m"))
     fig.tight_layout(rect=(0, 0.03, 0.96, 1))
     return _png(fig)

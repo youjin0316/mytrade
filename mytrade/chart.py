@@ -99,3 +99,48 @@ def upload_png(png: bytes, token: str, path: str = CHART_PATH) -> str:
         raise RuntimeError(f"mychart 업로드 실패 {r.status_code}: {r.text[:300]}")
     t = now_kst().strftime("%Y%m%d%H%M%S")
     return f"https://raw.githubusercontent.com/{CHART_REPO}/{CHART_BRANCH}/{path}?t={t}"
+
+
+def render_ratio(holdings, trades) -> bytes:
+    """왼쪽: 지금 보유 종목별 비율 / 오른쪽: 지금까지 산 돈의 분류별 비율.
+    분류가 하나뿐이면 100% 한 덩어리라 볼 게 없어서, 종목별과 '산 돈 기준'을 같이 보여준다."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    try:
+        import koreanize_matplotlib  # noqa: F401
+    except ImportError:
+        pass
+    left = sorted(((h.name, h.value) for h in holdings if h.value > 0), key=lambda x: -x[1])
+    buy: dict[str, float] = {}
+    for t in trades:
+        if t.side == "매수":
+            buy[t.category or "미분류"] = buy.get(t.category or "미분류", 0) + t.qty * t.price
+    right = [(c, buy[c]) for c in CATEGORY_ORDER + sorted(k for k in buy if k not in CATEGORY_ORDER) if buy.get(c)]
+    stock_colors = ["#4C78A8", "#F58518", "#54A24B", "#B279A2", "#E45756", "#9D9D9D"]
+
+    fig, axes = plt.subplots(1, 2, figsize=(10, 5), dpi=150)
+    for ax, data, colors, title in (
+            (axes[0], left, stock_colors, "지금 들고 있는 것 (종목별)"),
+            (axes[1], right, [CATEGORY_COLORS.get(c, "#9D9D9D") for c, _ in right], "지금까지 산 돈 (분류별)")):
+        total = sum(v for _, v in data)
+        if total <= 0:
+            ax.text(0.5, 0.5, "없음", ha="center", va="center")
+            ax.axis("off")
+            continue
+        ax.pie([v for _, v in data], colors=colors[:len(data)], startangle=90, counterclock=False,
+               autopct=lambda p: f"{p:.1f}%" if p >= 4 else "", pctdistance=0.74,
+               wedgeprops={"width": 0.5, "edgecolor": "white"},
+               textprops={"fontsize": 10, "color": "white", "weight": "bold"})
+        ax.text(0, 0, f"합계\n{total:,.0f}원", ha="center", va="center", fontsize=10)
+        ax.set_title(title, fontsize=13, weight="bold")
+        ax.legend([f"{c}  {v:,.0f}원 ({v / total * 100:.1f}%)" for c, v in data], loc="upper center",
+                  bbox_to_anchor=(0.5, 0.02), ncol=1, fontsize=9, frameon=False)
+        ax.set_aspect("equal")
+    fig.suptitle("분류별 비율", fontsize=15, weight="bold")
+    fig.text(0.99, 0.01, f"갱신 {stamp()}", ha="right", fontsize=8, color="#888888")
+    fig.tight_layout(rect=(0, 0.03, 1, 0.95))
+    buf = io.BytesIO()
+    fig.savefig(buf, format="png", facecolor="white", bbox_inches="tight")
+    plt.close(fig)
+    return buf.getvalue()
