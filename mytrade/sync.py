@@ -433,6 +433,8 @@ def sync_analysis(n: Notion, trades: list[Trade], log=print) -> None:
         if not heading:
             log(f"[warn] '{keyword}' 블록 제목을 찾지 못해 건너뜁니다.")
             continue
+        if not isinstance(summary, str):   # 몇 시 가격 기준인지 요약마다 표시
+            summary = list(summary) + [(f"\n⏱ {stamp()} 가격 기준 · 매시 30분 자동 갱신", False)]
         payload = {"rich_text": summary_rich(summary), "icon": {"type": "emoji", "emoji": "📌"},
                    "color": SUMMARY_COLORS.get(keyword, "gray_background")}
         line = next((b for b in body if is_summary(b)), None)
