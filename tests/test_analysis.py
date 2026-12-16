@@ -92,3 +92,30 @@ def test_sync_analysis_updates_sections(monkeypatch):
     assert len(pins) == 3 and not any(b["type"] == "heading_3" for b in fake.st["children"][P])
     assert "D-57" in "".join(r["plain_text"] for r in pins[0]["callout"]["rich_text"])
     assert len(fake.st["children"]["t2"]) == 1 + 2 + 1   # 헤더 + 종목 2 + 합계
+
+
+def test_diagnose_leader_conditions():
+    days = pd.bdate_range("2025-10-01", "2026-12-15")
+    n = len(days)
+    up = [100 + i for i in range(n)]                     # 꾸준히 오른 종목 → 4조건 모두 통과
+    down = [400 - i for i in range(n)]                   # 꾸준히 내린 종목 → 모두 탈락
+    flat_idx = [500.0] * n
+
+    def ld(sym, start):
+        data = {"UP1": up, "DN1": down, "KS200": flat_idx}
+        if sym not in data:
+            raise ValueError(sym)
+        return pd.Series(data[sym], index=days)
+
+    tr = [Trade("2026-04-14", "오름", "UP1", "매수", 1, 200, "국내종목"),
+          Trade("2026-04-14", "내림", "DN1", "매수", 1, 300, "국내종목")]
+    reps = A.stock_reports(tr, A.PriceBook(date(2026, 4, 14), ld))
+    ds = {x["name"]: x for x in A.diagnose(reps, date(2026, 12, 16), loader=ld)}
+    assert all(ds["오름"][c] for c in ("c1", "c2", "c3", "c4"))
+    assert not any(ds["내림"][c] for c in ("c1", "c2", "c3", "c4"))
+    assert A.stop_label(ds["내림"]["gap"]).startswith("🔴")      # 지수는 그대로인데 -10% 넘게 하락
+    assert A.stop_label(ds["오름"]["gap"]).startswith("🟢")
+    summary, tables = A.diag_view({"diag": list(ds.values())})
+    head, rows = tables[0]
+    assert head[2:] == ["오름", "내림"] and all(len(r) == 4 for r in rows)
+    assert "오름" in "".join(t for t, _ in summary) and "4/4" in rows[4][2]

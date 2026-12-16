@@ -357,7 +357,7 @@ def analyze(trades: list[Trade], prices: PriceBook | None = None, today: date | 
     rules = rule_checks(trades, reports, prices, today, mine[-1], plan, prof[-1])
     return {"today": today, "start": start, "reports": reports, "days": days, "mine": mine,
             "prof": prof, "dep": dep, "plan": plan, "rules": rules, "aud": next((v for v in (prices.last(x) for x in AUD_SYMBOLS) if v), None),
-            "px": prices.on}
+            "px": prices.on, "diag": diagnose(reports, today, loader=prices.loader, log=log)}
 
 
 # ---------------- 표 행 + 요약 문장 ----------------
@@ -561,8 +561,127 @@ def chart_prof(a: dict) -> bytes:
     return _png(fig)
 
 
+
+
+# ---------------- ④ 남은 종목 진단 (11주차 주도주 4조건 + 14주차 손절선) ----------------
+def _ma(vals: list[float], n: int) -> float | None:
+    return sum(vals[-n:]) / n if len(vals) >= n else None
+
+
+def diagnose(reports: list[StockReport], today: date, loader=None, log=print) -> list[dict]:
+    """지금 들고 있는 종목마다 11주차 주도주 4조건과 14주차 손절선을 계산한다."""
+    held = [r for r in reports if r.held_qty > 0]
+    if not held:
+        return []
+    pb = PriceBook(today - timedelta(days=420), loader=loader, log=log)   # 52주·120일선용 1년치+
+    k = pb.series(KOSPI200)
+    out = []
+    for r in held:
+        s = pb.series(r.ticker, r.category)
+        if s is None or len(s) < 2:
+            out.append({"name": r.name, "ok": False})
+            continue
+        days = [x for x in s.index if x <= today]
+        closes = [float(s[x]) for x in days]
+        now = closes[-1]
+        six = today - timedelta(days=182)
+        p6 = pb.on(r.ticker, six, r.category)
+        k_now, k6 = (pb.last(KOSPI200), pb.on(KOSPI200, six)) if k is not None else (None, None)
+        ret6 = (now / p6 - 1) * 100 if p6 else None
+        k_ret6 = (k_now / k6 - 1) * 100 if (k_now and k6) else None
+        year = [c for x, c in zip(days, closes) if x >= today - timedelta(days=365)]
+        hi52 = max(year) if year else None
+        ma20, ma60, ma120 = _ma(closes, 20), _ma(closes, 60), _ma(closes, 120)
+        # 14주차 손절선: 내 평균 매수가 대비 수익률 - 같은 기간(첫 매수일~오늘) 코스피200 수익률
+        k0 = pb.on(KOSPI200, r.first_buy)
+        my_ret = (now / r.avg_price - 1) * 100
+        idx_ret = (k_now / k0 - 1) * 100 if (k_now and k0) else None
+        gap = my_ret - idx_ret if idx_ret is not None else None
+        out.append({
+            "name": r.name, "ok": True, "now": now, "avg": r.avg_price, "first_buy": r.first_buy,
+            "ret6": ret6, "k_ret6": k_ret6, "ma20": ma20, "ma60": ma60, "ma120": ma120, "hi52": hi52,
+            "c1": None if ret6 is None or k_ret6 is None else ret6 > k_ret6,
+            "c2": None if ma120 is None else now > ma120,
+            "c3": None if ma20 is None or ma60 is None else ma20 > ma60,
+            "c4": None if not hi52 else now >= hi52 * 0.8,
+            "my_ret": my_ret, "idx_ret": idx_ret, "gap": gap,
+            "days": days, "closes": closes,
+        })
+    return out
+
+
+def _mark(v) -> str:
+    return "➖ 데이터 부족" if v is None else ("✅" if v else "❌")
+
+
+def stop_label(gap: float | None) -> str:
+    if gap is None:
+        return "➖"
+    if gap <= -10:
+        return "🔴 손절 대상"
+    if gap <= -5:
+        return "🟡 주의"
+    return "🟢 유지"
+
+
+def diag_view(a: dict):
+    ds = [x for x in a.get("diag", []) if x.get("ok")]
+    head = ["교수님 기준", "강의", *[x["name"] for x in ds]]
+    if not ds:
+        return [("🔎 진단할 보유 종목이 없다.", True)], [(["교수님 기준", "강의", "-"], [["-", "-", "-"]])]
+    f = lambda v, fmt: "-" if v is None else fmt.format(v)
+    rows = [
+        ["① 6개월 수익률 > 코스피200", "11주차",
+         *[f"{_mark(x['c1'])} {f(x['ret6'], '{:+.1f}%')} vs {f(x['k_ret6'], '{:+.1f}%')}" for x in ds]],
+        ["② 현재가 > 120일선", "11주차",
+         *[f"{_mark(x['c2'])} {won(x['now'])} vs {f(x['ma120'], '{:,.0f}')}" for x in ds]],
+        ["③ 20일선 > 60일선 (정배열)", "11주차",
+         *[f"{_mark(x['c3'])} {f(x['ma20'], '{:,.0f}')} vs {f(x['ma60'], '{:,.0f}')}" for x in ds]],
+        ["④ 현재가 ≥ 52주 최고가의 80%", "11주차",
+         *[f"{_mark(x['c4'])} {won(x['now'])} vs {f(x['hi52'] and x['hi52'] * 0.8, '{:,.0f}')}" for x in ds]],
+        ["👉 주도주 4조건 통과", "11주차",
+         *[f"{sum(1 for c in ('c1', 'c2', 'c3', 'c4') if x[c])}/4 " + ("(주도주 ✅)" if all(x[c] for c in ('c1', 'c2', 'c3', 'c4')) else "(주도주 아님)") for x in ds]],
+        ["손절선: 지수 대비 수익률", "14주차",
+         *[f"{stop_label(x['gap'])} {f(x['gap'], '{:+.0f}%p')} (나 {x['my_ret']:+.0f}% / 코스피200 {f(x['idx_ret'], '{:+.0f}%')})" for x in ds]],
+    ]
+    parts = [("🔎 교수님 기준으로 본 남은 종목\n", True)]
+    for x in ds:
+        n_ok = sum(1 for c in ("c1", "c2", "c3", "c4") if x[c])
+        parts += [(f"{x['name']}: ", True), (f"주도주 조건 {n_ok}/4, 손절선 {stop_label(x['gap'])}\n", False)]
+    keep = [x["name"] for x in ds if all(x[c] for c in ("c1", "c2", "c3", "c4")) and (x["gap"] or 0) > -10]
+    parts.append(("👉 두 기준(주도주 4/4 + 손절선 안 넘음)을 다 통과한 종목: ", False))
+    parts.append((", ".join(keep) if keep else "없음", True))
+    parts.append((". 팔지 말지는 내가 정한다.", False))
+    return parts, [(head, rows)]
+
+
+def chart_diag(a: dict) -> bytes:
+    plt = _plt()
+    ds = [x for x in a.get("diag", []) if x.get("ok")]
+    fig, axes = plt.subplots(1, max(len(ds), 1), figsize=(6.2 * max(len(ds), 1), 5.2), dpi=150, squeeze=False)
+    for ax, x in zip(axes[0], ds):
+        days, closes = x["days"], x["closes"]
+        cut = max(0, len(days) - 250)          # 이동평균은 전체로 계산하고, 그림은 최근 1년만
+        ax.plot(days[cut:], closes[cut:], color="#1C2024", lw=1.6, label="종가")
+        for n, c in ((20, "#E5484D"), (60, "#30A46C"), (120, "#3E63DD")):
+            ma = [sum(closes[i - n + 1:i + 1]) / n if i >= n - 1 else float("nan") for i in range(len(closes))]
+            ax.plot(days[cut:], ma[cut:], color=c, lw=1.1, label=f"{n}일선")
+        if x["hi52"]:
+            ax.axhline(x["hi52"] * 0.8, color="#F76B15", ls="--", lw=1.2, label="52주 최고가 80%")
+        ax.axhline(x["avg"], color="#8B8D98", ls=":", lw=1.4, label=f"내 평균 매수가 {x['avg']:,.0f}")
+        n_ok = sum(1 for c in ("c1", "c2", "c3", "c4") if x[c])
+        ax.set_title(f"{x['name']}  주도주 {n_ok}/4", fontsize=13, weight="bold", loc="left")
+        ax.yaxis.set_major_formatter(lambda y, _: f"{y:,.0f}")
+        ax.xaxis.set_major_formatter(__import__("matplotlib.dates", fromlist=["x"]).DateFormatter("%y.%m"))
+        ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3)
+    fig.suptitle("남은 종목 진단: 주가와 이동평균선 (최근 1년)", fontsize=14, weight="bold")
+    fig.tight_layout(rect=(0, 0.03, 1, 0.94))
+    return _png(fig)
+
+
 SECTIONS = [  # (제목 키워드, 요약·표 함수, 차트 함수, mychart 파일명)
     ("호주 여행 목표", trip_view, chart_trip, "trip-goal.png"),
     ("내 매매 성적표", report_view, chart_report, "trade-report.png"),
     ("교수님 말대로 했다면", prof_view, chart_prof, "professor-way.png"),
+    ("종목 진단", diag_view, chart_diag, "holding-check.png"),
 ]

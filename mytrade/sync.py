@@ -404,7 +404,7 @@ def section_blocks(blocks: list[dict], keyword: str):
 
 
 SUMMARY_COLORS = {"호주 여행 목표": "blue_background", "내 매매 성적표": "orange_background",
-                  "교수님 말대로 했다면": "green_background"}
+                  "교수님 말대로 했다면": "green_background", "종목 진단": "purple_background"}
 
 
 def summary_rich(parts) -> list[dict]:
