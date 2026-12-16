@@ -292,7 +292,7 @@ def rule_checks(trades: list[Trade], reports: list[StockReport], prices: PriceBo
         if r.held_qty > 0 and r.cur_price:
             k0 = prices.on(KOSPI200, r.first_buy)
             idx_ret = (k_now / k0 - 1) * 100 if (k_now and k0) else 0.0
-            gap = (r.cur_price / r.avg_price - 1) * 100 - idx_ret
+            gap = round((r.cur_price / r.avg_price - 1) * 100 - idx_ret, 1)
             if gap <= -10:
                 cut_targets.append(f"{r.name} 지수대비 {gap:+.1f}%p")
 
@@ -596,7 +596,7 @@ def diagnose(reports: list[StockReport], today: date, loader=None, log=print) ->
         k0 = pb.on(KOSPI200, r.first_buy)
         my_ret = (now / r.avg_price - 1) * 100
         idx_ret = (k_now / k0 - 1) * 100 if (k_now and k0) else None
-        gap = my_ret - idx_ret if idx_ret is not None else None
+        gap = round(my_ret - idx_ret, 1) if idx_ret is not None else None   # 표시값과 판정값을 같게
         out.append({
             "name": r.name, "ok": True, "now": now, "avg": r.avg_price, "first_buy": r.first_buy,
             "ret6": ret6, "k_ret6": k_ret6, "ma20": ma20, "ma60": ma60, "ma120": ma120, "hi52": hi52,
