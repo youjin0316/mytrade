@@ -630,7 +630,9 @@ def diag_view(a: dict):
     if not ds:
         return [("🔎 진단할 보유 종목이 없다.", True)], [(["교수님 기준", "강의", "-"], [["-", "-", "-"]])]
     f = lambda v, fmt: "-" if v is None else fmt.format(v)
-    rows = [
+    stop = ["🚦 손절선: 지수 대비 수익률", "14주차",
+            *[f"{stop_label(x['gap'])} {f(x['gap'], '{:+.1f}%p')} (나 {x['my_ret']:+.0f}% / 코스피200 {f(x['idx_ret'], '{:+.0f}%')})" for x in ds]]
+    rows = [stop,
         ["① 6개월 수익률 > 코스피200", "11주차",
          *[f"{_mark(x['c1'])} {f(x['ret6'], '{:+.1f}%')} vs {f(x['k_ret6'], '{:+.1f}%')}" for x in ds]],
         ["② 현재가 > 120일선", "11주차",
@@ -641,17 +643,18 @@ def diag_view(a: dict):
          *[f"{_mark(x['c4'])} {won(x['now'])} vs {f(x['hi52'] and x['hi52'] * 0.8, '{:,.0f}')}" for x in ds]],
         ["👉 주도주 4조건 통과", "11주차",
          *[f"{sum(1 for c in ('c1', 'c2', 'c3', 'c4') if x[c])}/4 " + ("(주도주 ✅)" if all(x[c] for c in ('c1', 'c2', 'c3', 'c4')) else "(주도주 아님)") for x in ds]],
-        ["손절선: 지수 대비 수익률", "14주차",
-         *[f"{stop_label(x['gap'])} {f(x['gap'], '{:+.1f}%p')} (나 {x['my_ret']:+.0f}% / 코스피200 {f(x['idx_ret'], '{:+.0f}%')})" for x in ds]],
     ]
-    parts = [("🔎 교수님 기준으로 본 남은 종목\n", True)]
+    parts = [("🚦 FLEX 그 후, 남은 2종목 손절 판단 (교수님 기준)\n", True)]
     for x in ds:
         n_ok = sum(1 for c in ("c1", "c2", "c3", "c4") if x[c])
-        parts += [(f"{x['name']}: ", True), (f"주도주 조건 {n_ok}/4, 손절선 {stop_label(x['gap'])}\n", False)]
-    keep = [x["name"] for x in ds if all(x[c] for c in ("c1", "c2", "c3", "c4")) and (x["gap"] or 0) > -10]
-    parts.append(("👉 두 기준(주도주 4/4 + 손절선 안 넘음)을 다 통과한 종목: ", False))
-    parts.append((", ".join(keep) if keep else "없음", True))
-    parts.append((". 팔지 말지는 내가 정한다.", False))
+        parts += [(f"{x['name']}: ", True), (f"{stop_label(x['gap'])} (지수 대비 {x['gap']:+.1f}%p)" if x["gap"] is not None
+                                             else "➖", True),
+                  (f"  · 주도주 조건 {n_ok}/4\n", False)]
+    cut = [x["name"] for x in ds if x["gap"] is not None and x["gap"] <= -10]
+    watch = [x["name"] for x in ds if x["gap"] is not None and -10 < x["gap"] <= -5]
+    parts.append(("👉 교수님 기준이면 ", False))
+    parts.append((f"정리 대상 {', '.join(cut) or '없음'}", True))
+    parts.append((f", 지켜볼 종목 {', '.join(watch) or '없음'}. 결정은 호주 다녀와서 내가 한다.", False))
     return parts, [(head, rows)]
 
 
@@ -670,11 +673,11 @@ def chart_diag(a: dict) -> bytes:
             ax.axhline(x["hi52"] * 0.8, color="#F76B15", ls="--", lw=1.2, label="52주 최고가 80%")
         ax.axhline(x["avg"], color="#8B8D98", ls=":", lw=1.4, label=f"내 평균 매수가 {x['avg']:,.0f}")
         n_ok = sum(1 for c in ("c1", "c2", "c3", "c4") if x[c])
-        ax.set_title(f"{x['name']}  주도주 {n_ok}/4", fontsize=13, weight="bold", loc="left")
+        ax.set_title(f"{x['name']}  {stop_label(x['gap'])}  ·  주도주 {n_ok}/4", fontsize=13, weight="bold", loc="left")
         ax.yaxis.set_major_formatter(lambda y, _: f"{y:,.0f}")
         ax.xaxis.set_major_formatter(__import__("matplotlib.dates", fromlist=["x"]).DateFormatter("%y.%m"))
         ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3)
-    fig.suptitle("남은 종목 진단: 주가와 이동평균선 (최근 1년)", fontsize=14, weight="bold")
+    fig.suptitle("FLEX 그 후: 남은 종목 손절 판단 (주가와 이동평균선, 최근 1년)", fontsize=14, weight="bold")
     fig.tight_layout(rect=(0, 0.03, 1, 0.94))
     return _png(fig)
 

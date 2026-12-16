@@ -118,4 +118,4 @@ def test_diagnose_leader_conditions():
     summary, tables = A.diag_view({"diag": list(ds.values())})
     head, rows = tables[0]
     assert head[2:] == ["오름", "내림"] and all(len(r) == 4 for r in rows)
-    assert "오름" in "".join(t for t, _ in summary) and "4/4" in rows[4][2]
+    assert "정리 대상 내림" in "".join(t for t, _ in summary) and "4/4" in rows[5][2] and "손절" in rows[0][0]
