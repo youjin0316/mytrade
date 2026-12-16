@@ -673,7 +673,9 @@ def chart_diag(a: dict) -> bytes:
             ax.axhline(x["hi52"] * 0.8, color="#F76B15", ls="--", lw=1.2, label="52주 최고가 80%")
         ax.axhline(x["avg"], color="#8B8D98", ls=":", lw=1.4, label=f"내 평균 매수가 {x['avg']:,.0f}")
         n_ok = sum(1 for c in ("c1", "c2", "c3", "c4") if x[c])
-        ax.set_title(f"{x['name']}  {stop_label(x['gap'])}  ·  주도주 {n_ok}/4", fontsize=13, weight="bold", loc="left")
+        label = stop_label(x["gap"]).split(" ", 1)[-1]   # 차트 글꼴엔 이모지가 없어서 글자만
+        ax.set_title(f"{x['name']}  {label}  ·  주도주 {n_ok}/4", fontsize=13, weight="bold", loc="left",
+                     color="#E5484D" if "손절" in label else "#1C2024")
         ax.yaxis.set_major_formatter(lambda y, _: f"{y:,.0f}")
         ax.xaxis.set_major_formatter(__import__("matplotlib.dates", fromlist=["x"]).DateFormatter("%y.%m"))
         ax.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.1), ncol=3)
