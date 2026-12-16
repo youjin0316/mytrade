@@ -83,14 +83,14 @@ def render_png(totals: list[tuple[str, float]]) -> bytes:
     return buf.getvalue()
 
 
-def upload_png(png: bytes, token: str) -> str:
+def upload_png(png: bytes, token: str, path: str = CHART_PATH) -> str:
     """mychart 저장소의 같은 경로에 덮어쓰고, 실행 시각을 붙인 공개 링크를 돌려준다."""
-    api = f"https://api.github.com/repos/{CHART_REPO}/contents/{CHART_PATH}"
+    api = f"https://api.github.com/repos/{CHART_REPO}/contents/{path}"
     h = {"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
          "X-GitHub-Api-Version": "2022-11-28"}
     r = requests.get(api, headers=h, params={"ref": CHART_BRANCH}, timeout=30)
     sha = r.json().get("sha") if r.status_code == 200 else None
-    body = {"message": f"update {CHART_PATH} ({stamp()})", "branch": CHART_BRANCH,
+    body = {"message": f"update {path} ({stamp()})", "branch": CHART_BRANCH,
             "content": base64.b64encode(png).decode()}
     if sha:
         body["sha"] = sha
@@ -98,4 +98,4 @@ def upload_png(png: bytes, token: str) -> str:
     if r.status_code >= 300:
         raise RuntimeError(f"mychart 업로드 실패 {r.status_code}: {r.text[:300]}")
     t = now_kst().strftime("%Y%m%d%H%M%S")
-    return f"https://raw.githubusercontent.com/{CHART_REPO}/{CHART_BRANCH}/{CHART_PATH}?t={t}"
+    return f"https://raw.githubusercontent.com/{CHART_REPO}/{CHART_BRANCH}/{path}?t={t}"

@@ -1,0 +1,86 @@
+"""기말 프로젝트 추가 블록 계산·노션 반영 테스트 (가짜 가격, 네트워크 없음)."""
+from datetime import date
+
+import pandas as pd
+
+from mytrade import analysis as A
+from mytrade import sync
+from mytrade.holdings import Trade
+
+DAYS = pd.bdate_range("2026-04-01", "2026-12-15")
+FLAT = {"AAA": 100, "BBB": 200, "102110": 1000, "360750": 1000, "367380": 1000, "KS200": 500, "USD/KRW": 1400}
+
+
+def loader(px):
+    def f(sym, start):
+        if sym not in px:
+            raise ValueError(sym)
+        v = px[sym]
+        return pd.Series(v if isinstance(v, list) else [v] * len(DAYS), index=DAYS)
+    return f
+
+
+def trades():
+    return [Trade("2026-04-14", "에이", "AAA", "매수", 2, 100, "국내종목"),
+            Trade("2026-04-20", "에이", "AAA", "매도", 1, 150, "국내종목"),
+            Trade("2026-05-07", "비", "BBB", "매도", 1, 210, "국내종목"),   # 당일 매매: 입력 순서가 거꾸로여도
+            Trade("2026-05-07", "비", "BBB", "매수", 1, 200, "국내종목")]
+
+
+def test_reports_realized_unrealized_and_after_sell():
+    px = dict(FLAT, AAA=80)
+    a = A.analyze(trades(), A.PriceBook(date(2026, 4, 14), loader(px)), today=date(2026, 12, 16))
+    r = {x.ticker: x for x in a["reports"]}
+    assert r["AAA"].realized == 50 and r["AAA"].held_qty == 1
+    assert r["AAA"].unrealized == -20 and r["AAA"].total == 30
+    assert r["AAA"].after_sell == 80 - 150          # 판 뒤 70원 떨어짐
+    assert r["BBB"].held_qty == 0 and r["BBB"].realized == 10   # 매수 먼저 처리
+    assert r["AAA"].if_held == 80 * 2 - 200
+
+
+def test_equity_matches_seed_plus_pnl():
+    px = dict(FLAT, AAA=80)
+    a = A.analyze(trades(), A.PriceBook(date(2026, 4, 14), loader(px)), today=date(2026, 12, 16))
+    pnl = sum(x.total for x in a["reports"])
+    assert round(a["mine"][-1]) == A.SEED + pnl
+
+
+def test_professor_buys_whole_shares_433():
+    a = A.analyze(trades(), A.PriceBook(date(2026, 4, 14), loader(FLAT)), today=date(2026, 12, 16))
+    assert [x["qty"] for x in a["plan"]] == [400, 300, 300]
+    assert a["prof"][-1] == A.SEED          # 가격이 그대로면 원금 그대로
+
+
+def test_rules_and_views():
+    a = A.analyze(trades(), A.PriceBook(date(2026, 4, 14), loader(dict(FLAT, AAA=80))), today=date(2026, 12, 16))
+    rules = {r[0]: r for r in a["rules"]}
+    assert rules["수익 실현 매도 금지"][2] == "수익 실현 매도 2번" and rules["수익 실현 매도 금지"][3] == "❌"
+    assert rules["3대 지수 ETF 중심 (4:3:3)"][3] == "❌"
+    for _, view, chart, _ in A.SECTIONS:
+        summary, head, rows = view(a)
+        assert summary and all(len(r) == len(head) for r in rows)
+        assert chart(a)[:4] == b"\x89PNG"
+
+
+def test_sync_analysis_updates_sections(monkeypatch):
+    from tests.test_sync import FakeNotion, blk
+    P = sync.PAGE_ID
+    page = [blk("heading_2", "✈️ 호주 여행 목표"), blk("paragraph", "왜 만들었나"), blk("heading_3", "옛 요약"),
+            {"id": "t1", "type": "table", "table": {"table_width": 3}},
+            blk("heading_2", "📊 내 매매 성적표"), blk("heading_3", "옛 요약"),
+            {"id": "t2", "type": "table", "table": {"table_width": 9}},
+            blk("heading_2", "📚 교수님 말대로 했다면?"), blk("heading_3", "옛 요약"),
+            {"id": "t3", "type": "table", "table": {"table_width": 4}},
+            {"id": "db", "type": "child_database", "child_database": {"title": "매매일기"}}]
+    fake = FakeNotion({"children": {P: page, "t1": [], "t2": [], "t3": []}, "schema": {}, "rows": {}})
+    real = A.analyze
+    monkeypatch.setattr(A, "analyze", lambda tr, log=print: real(
+        tr, A.PriceBook(date(2026, 4, 14), loader(dict(FLAT, AAA=80))), today=date(2026, 12, 16)))
+    monkeypatch.setenv("GH_CHART_TOKEN", "x")
+    monkeypatch.setattr(sync, "upload_png", lambda png, tok, path: f"https://raw/{path}")
+    for _ in range(2):   # 두 번 돌려도 이미지·표가 늘어나지 않아야 함
+        sync.sync_analysis(fake, trades(), log=lambda *a: None)
+    types = [b["type"] for b in fake.st["children"][P]]
+    assert types.count("image") == 3 and types.count("table") == 3
+    assert "D-57" in "".join(r["plain_text"] for r in fake.st["children"][P][2]["heading_3"]["rich_text"])
+    assert len(fake.st["children"]["t2"]) == 1 + 2 + 1   # 헤더 + 종목 2 + 합계

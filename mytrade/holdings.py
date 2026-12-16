@@ -46,6 +46,11 @@ class Holding:
         return self.profit / self.cost * 100 if self.cost else 0.0
 
 
+def order_trades(trades: Iterable[Trade]) -> list[Trade]:
+    """날짜순 정렬. 같은 날짜에 사고판 경우(당일 매매)는 매수를 먼저 둔다."""
+    return sorted(trades, key=lambda t: (t.date or "", 0 if t.side == "매수" else 1, t.created_time or ""))
+
+
 def build_holdings(trades: Iterable[Trade], log=print) -> list[Holding]:
     """매매일지 전체를 날짜순으로 재생해 보유주식을 계산한다.
 
@@ -53,7 +58,7 @@ def build_holdings(trades: Iterable[Trade], log=print) -> list[Holding]:
     - 매도: 수량만 차감(매입가 불변), 0 이하가 되면 제거
     """
     book: dict[str, Holding] = {}
-    ordered = sorted(trades, key=lambda t: (t.date or "", t.created_time or ""))
+    ordered = order_trades(trades)
     for t in ordered:
         key = (t.ticker or t.name).strip()
         if not key or t.qty <= 0:

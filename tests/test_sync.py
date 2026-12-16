@@ -176,7 +176,7 @@ def store(monkeypatch):
     monkeypatch.setattr(sync, "fetch_prices", prices)
     monkeypatch.setenv("GH_CHART_TOKEN", "x")
     counter = itertools.count()
-    monkeypatch.setattr(sync, "upload_png", lambda png, tok: f"https://raw/c.png?t={next(counter)}")
+    monkeypatch.setattr(sync, "upload_png", lambda png, tok, path="c.png": f"https://raw/{path}?t={next(counter)}")
     monkeypatch.setattr(sync, "render_png", lambda totals: b"png")
     return st, fake
 

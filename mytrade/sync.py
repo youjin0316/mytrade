@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import os
 
+from . import analysis
 from .chart import category_totals, render_png, upload_png
 from .holdings import Holding, Trade, build_holdings, summarize
 from .notion import Notion, copy_rich, norm, plain, prop_num, prop_text, rt
@@ -256,6 +257,12 @@ def run(token: str, dry_run: bool = False, log=print) -> None:
     for r in hold_rows:
         log("  " + " | ".join(r))
     if dry_run:
+        a = analysis.analyze(trades, log=log)
+        for _, view, _, _ in analysis.SECTIONS:
+            summary, head, rows = view(a)
+            log(summary)
+            for r in rows:
+                log("  " + " | ".join(r))
         log("[dry-run] Notion에는 쓰지 않았습니다.")
         return
 
@@ -290,6 +297,12 @@ def run(token: str, dry_run: bool = False, log=print) -> None:
     # 5) 보유주식 DB
     hold_db = ensure_hold_db(n, layout, log)
     sync_hold_db(n, hold_db, holdings, log)
+
+    # 6) 기말 프로젝트 추가 블록 3개 (실패해도 위 결과는 유지)
+    try:
+        sync_analysis(n, trades, log)
+    except Exception as e:
+        log(f"[warn] 추가 블록 갱신 실패: {e}")
     log("완료")
 
 
@@ -372,3 +385,56 @@ def sync_diary_section(n: Notion, layout: Layout, diary: dict, rows: list[list[s
 
 def plain_new(b: dict) -> str:
     return "".join(r["text"]["content"] for r in b[b["type"]]["rich_text"])
+
+
+# ---------------- 기말 프로젝트 추가 블록 ----------------
+def section_blocks(blocks: list[dict], keyword: str):
+    """keyword가 들어간 heading_2부터 다음 heading_2/DB 전까지."""
+    for i, b in enumerate(blocks):
+        if b["type"] == "heading_2" and keyword in text_of(b):
+            out = []
+            for x in blocks[i + 1:]:
+                if x["type"] == "heading_2" or x["type"] == "child_database":
+                    break
+                out.append(x)
+            return b, out
+    return None, []
+
+
+def sync_analysis(n: Notion, trades: list[Trade], log=print) -> None:
+    """블록마다: 요약 한 줄(heading_3) · 차트 이미지 · 표를 갱신한다. 설명 글과 토글은 건드리지 않는다."""
+    a = analysis.analyze(trades, log=log)
+    token = os.environ.get("GH_CHART_TOKEN")
+    for keyword, view, chart, fname in analysis.SECTIONS:
+        summary, head, rows = view(a)
+        log(summary)
+        heading, body = section_blocks(n.children(PAGE_ID), keyword)
+        if not heading:
+            log(f"[warn] '{keyword}' 블록 제목을 찾지 못해 건너뜁니다.")
+            continue
+        line = next((b for b in body if b["type"] == "heading_3"), None)
+        if line:
+            n.update_block(line["id"], {"heading_3": {"rich_text": [rt(summary)]}})
+        else:
+            line = n.append(PAGE_ID, [{"type": "heading_3", "heading_3": {"rich_text": [rt(summary)]}}],
+                            after=heading["id"])[0]
+        table = next((b for b in body if b["type"] == "table"), None)
+        if table:
+            sync_table(n, table, head, rows, log)
+        else:
+            n.append(PAGE_ID, [table_block(head, rows)], after=line["id"])
+        if not token:
+            log("[warn] GH_CHART_TOKEN이 없어 차트는 건너뜁니다.")
+            continue
+        try:
+            url = upload_png(chart(a), token, fname)
+        except Exception as e:
+            log(f"[warn] {fname} 업로드 실패: {e}")
+            continue
+        image = next((b for b in body if b["type"] == "image"), None)
+        if image:
+            n.update_block(image["id"], {"image": {"external": {"url": url}}})
+        else:
+            n.append(PAGE_ID, [{"type": "image", "image": {"type": "external", "external": {"url": url}}}],
+                     after=line["id"])
+        log(f"  {fname} 반영")
