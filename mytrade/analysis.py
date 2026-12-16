@@ -293,7 +293,7 @@ def rule_checks(trades: list[Trade], reports: list[StockReport], prices: PriceBo
          f"연 환산 {my_ret:+.1f}%", ok(my_ret >= 10)],
     ]
     for r, why in zip(rows, REASONS):   # 못 지킨 규칙에는 이유를 붙인다
-        r.append(why if r[4] == "❌" else "")
+        r.append(why if r[4] == "❌" else "지켰다!")
     return rows
 
 
@@ -382,8 +382,8 @@ def report_view(a: dict):
     unreal = sum(r.unrealized for r in rs)
     sold = [r for r in rs if r.sold_qty and r.after_sell is not None]
     up = sum(1 for r in sold if r.after_sell > 0)
-    rows.append(["합계", "", "", "", won(sum(r.buy_amount for r in rs)), sw(realized + unreal),
-                 "", f"{sum(1 for r in rs if r.held_qty == 0)}개 매도", ""])
+    rows.append(["합계", "-", "-", "-", won(sum(r.buy_amount for r in rs)), sw(realized + unreal),
+                 "-", f"{sum(1 for r in rs if r.held_qty == 0)}개 매도", f"📉 {len(sold) - up}개 / 📈 {up}개"])
     summary = (f"📊 {len(rs)}종목 중 {sum(1 for r in rs if r.held_qty == 0)}개 매도  |  "
                f"팔아서 번 돈 {sw(realized)}원  |  들고 있는 손실 {sw(unreal)}원  |  "
                f"팔고 나서 오른 종목 {up}/{len(sold)}개")
@@ -402,9 +402,9 @@ def prof_view(a: dict):
         rows1.append([x["name"], f"{x['weight'] * 100:.0f}%", won(x["buy_price"] or 0), f"{x['qty']}주",
                       won(x["cost"]), won(x["cur_price"] or 0), won(now), f"{r:+.1f}%"])
     left = SEED - sum(x["cost"] for x in plan)
-    rows1.append(["남은 현금 (1주 단위로 사고 남은 돈)", "", "", "", won(left), "", won(left), ""])
-    rows1.append(["합계 (교수님 방식)", "100%", "", "", won(SEED), "", won(pf), f"{(pf / SEED - 1) * 100:+.1f}%"])
-    rows1.append(["비교: 내 실제 계좌", "", "", "", won(SEED), "", won(me), f"{(me / SEED - 1) * 100:+.1f}%"])
+    rows1.append(["💵 남은 현금 (1주 단위로 사고 남은 돈)", "-", "-", "-", won(left), "-", won(left), "0.0%"])
+    rows1.append(["📚 합계: 교수님 방식", "100%", "-", "ETF 3종", won(SEED), "-", won(pf), f"{(pf / SEED - 1) * 100:+.1f}%"])
+    rows1.append(["🙋 비교: 내 실제 계좌", "-", "-", "12종목 사고팜", won(SEED), "-", won(me), f"{(me / SEED - 1) * 100:+.1f}%"])
     head2 = ["교수님 규칙", "강의", "교수님 방식", "내 기록", "나", "왜 못 지켰나 (이번 학기의 나)"]
     passed = sum(1 for r in a["rules"] if r[4] == "✅")
     summary = (f"📚 교수님 방식 {(pf / SEED - 1) * 100:+.1f}% ({', '.join(parts)})  vs  내 계좌 {(me / SEED - 1) * 100:+.1f}%  |  "
