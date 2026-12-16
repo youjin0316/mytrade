@@ -22,7 +22,7 @@ TRIP_GOAL = 1_500_000               # 호주 가서 '놀 돈' 목표 (항공·�
 TRIP_START = date(2027, 2, 11)      # 호주 출발 (시드니 → 브리즈번·골드코스트)
 TRIP_END = date(2027, 2, 18)
 TRIP_DAYS = (TRIP_END - TRIP_START).days + 1
-AUD = "AUD/KRW"                     # 호주달러 환율 (실시간 조회)
+AUD_SYMBOLS = ["AUDKRW=X", "AUD/KRW"]   # 호주달러 환율 (야후 기호 먼저 시도)
 # 호주에서 하고 싶은 것 (성인 1인 가격, 호주달러. 2026년 12월 각 예약 사이트 기준, 바뀔 수 있음)
 WISHLIST = [("오페라하우스 가이드 투어", "시드니", 50),
             ("하버브리지 등반 (BridgeClimb)", "시드니", 354),
@@ -304,7 +304,7 @@ def analyze(trades: list[Trade], prices: PriceBook | None = None, today: date | 
     dep = deposit_equity(days)
     rules = rule_checks(trades, reports, prices, today, mine[-1], plan, prof[-1])
     return {"today": today, "start": start, "reports": reports, "days": days, "mine": mine,
-            "prof": prof, "dep": dep, "plan": plan, "rules": rules, "aud": prices.last(AUD),
+            "prof": prof, "dep": dep, "plan": plan, "rules": rules, "aud": next((v for v in (prices.last(x) for x in AUD_SYMBOLS) if v), None),
             "px": prices.on}
 
 

@@ -9,7 +9,7 @@ from mytrade.holdings import Trade
 
 DAYS = pd.bdate_range("2026-04-01", "2026-12-15")
 FLAT = {"AAA": 100, "BBB": 200, "102110": 1000, "360750": 1000, "367380": 1000, "KS200": 500,
-        "USD/KRW": 1400, "AUD/KRW": 1000}
+        "USD/KRW": 1400, "AUDKRW=X": 1000}
 
 
 def loader(px):
