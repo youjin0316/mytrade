@@ -23,12 +23,30 @@ TRIP_START = date(2027, 2, 11)      # 호주 출발 (시드니 → 브리즈번�
 TRIP_END = date(2027, 2, 18)
 TRIP_DAYS = (TRIP_END - TRIP_START).days + 1
 AUD_SYMBOLS = ["AUDKRW=X", "AUD/KRW"]   # 호주달러 환율 (야후 기호 먼저 시도)
-# 호주에서 하고 싶은 것 (성인 1인 가격, 호주달러. 2026년 12월 각 예약 사이트 기준, 바뀔 수 있음)
-WISHLIST = [("오페라하우스 가이드 투어", "시드니", 50),
-            ("하버브리지 등반 (BridgeClimb)", "시드니", 354),
-            ("무비월드 1일권", "골드코스트", 119),
-            ("서퍼스파라다이스 서핑 강습 2시간", "골드코스트", 84),
-            ("플랫화이트 한 잔 (대략)", "어디서나", 5.5)]
+# 호주에서 하고 싶은 것 (호주달러, 2026년 12월 기준 평균·정가. 실제 가격은 가게·날짜마다 다름)
+WISHLIST = [("☕ 플랫화이트 한 잔", "어디서나", 5, "잔"),              # 시드니 평균 약 A$4.95 (SmallFlatWhite, 2026.11)
+            ("🍫 팀탐 한 봉지 (200g)", "마트", 6, "봉지"),           # 울워스 정가 A$6
+            ("🥑 시드니 카페 브런치", "시드니", 28, "번"),            # 시드니 브런치 보통 A$28
+            ("🎭 오페라하우스 안에 들어가 보기", "시드니", 50, "번"),  # 가이드 투어 사전예약 A$50
+            ("🐨 코알라 보고 캥거루 밥 주기", "브리즈번", 63, "번")]   # 론파인 코알라 보호구역 성인 A$63
+
+# FLEX 등급 (놀 돈 기준)
+FLEX_LEVELS = [(1_500_000, "💎 F L E X 💎"), (1_200_000, "✨ Flex ✨"), (900_000, "flex"), (0, "fl…ex 🥲")]
+
+
+def flex_level(krw: float) -> str:
+    return next(name for floor, name in FLEX_LEVELS if krw >= floor)
+
+
+# 교수님 규칙을 못 지킨 이유 (내 한 학기)
+REASONS = [
+    "랩실에서 들리는 건 반도체 얘기뿐. 지루한 지수 ETF보다 아는 이름에 손이 갔다",
+    "시험기간엔 지하 과방에서 밤샘, 방학엔 창문 없는 랩실. 오늘이 며칠인지도 몰랐다",
+    "실험 기다리다 토스 열면 +2%. 커피값 벌었다고 바로 팔았다",
+    "파란불 보기 싫어서 앱을 안 열었다. 안 보면 안 떨어진 거니까",
+    "'메모리는 결국 삼전.' 전공 버프를 너무 믿었다",
+    "호주 하나만 보고 버텼다. 숫자는 무서워서 안 봤다",
+]
 DEPOSIT_RATE = 0.03                 # 비교용 예금 금리(연)
 
 # 교수님 포트폴리오 (11주차 4.4: 코스피200 40%, S&P500 30%, 나스닥100 30%)
@@ -262,7 +280,7 @@ def rule_checks(trades: list[Trade], reports: list[StockReport], prices: PriceBo
     p_top = max(pv) / sum(pv) * 100 if pv and sum(pv) else 0
     p_ret = ann(prof_now) if prof_now else None
     ok = lambda b: "✅" if b else "❌"
-    return [
+    rows = [
         ["3대 지수 ETF 중심 (4:3:3)", "11·14주차", "지수 ETF 100%", f"산 돈 중 지수 ETF {idx_ratio:.1f}%", ok(idx_ratio >= 50)],
         ["매달 꾸준히 적립식", "10주차", "이 비교는 첫날 한 번에 매수", f"{months_all}개월 중 {months_buy}개월만 매수",
          ok(months_buy >= months_all * 0.8)],
@@ -274,6 +292,9 @@ def rule_checks(trades: list[Trade], reports: list[StockReport], prices: PriceBo
         ["목표 수익률 연 10%", "14주차", f"연 환산 {p_ret:+.1f}%" if p_ret is not None else "-",
          f"연 환산 {my_ret:+.1f}%", ok(my_ret >= 10)],
     ]
+    for r, why in zip(rows, REASONS):   # 못 지킨 규칙에는 이유를 붙인다
+        r.append(why if r[4] == "❌" else "")
+    return rows
 
 
 def _avg_before(trades: list[Trade], target: Trade) -> float:
@@ -317,30 +338,32 @@ def sw(x: float) -> str:
     return f"{x:+,.0f}"
 
 
-def trip_view(a: dict) -> tuple[str, list[tuple[list[str], list[list[str]]]]]:
+def trip_view(a: dict):
     dday = (TRIP_START - a["today"]).days
     me, pf, aud = a["mine"][-1], a["prof"][-1], a.get("aud")
     lost = max(SEED - me, 0)
     ad = lambda krw: f"A${krw / aud:,.0f}" if aud else "-"
     head1 = ["항목", "내 실제 계좌", "교수님 방식이었다면"]
     rows1 = [
+        ["FLEX 등급", flex_level(me), flex_level(pf)],
         ["지금 놀 돈", f"{won(me)}원", f"{won(pf)}원"],
         ["호주달러로", ad(me), ad(pf)],
-        [f"하루에 쓸 수 있는 돈 ({TRIP_DAYS}일)", f"{won(me / TRIP_DAYS)}원 ({ad(me / TRIP_DAYS)})",
-         f"{won(pf / TRIP_DAYS)}원 ({ad(pf / TRIP_DAYS)})"],
-        ["목표 150만 원 달성률", f"{me / TRIP_GOAL * 100:.1f}%", f"{pf / TRIP_GOAL * 100:.1f}%"],
-        ["목표까지 남은 돈", f"{won(max(TRIP_GOAL - me, 0))}원", f"{won(max(TRIP_GOAL - pf, 0))}원"],
+        [f"하루에 쓸 수 있는 돈 ({TRIP_DAYS}일)", f"{ad(me / TRIP_DAYS)} (≈{won(me / TRIP_DAYS)}원)",
+         f"{ad(pf / TRIP_DAYS)} (≈{won(pf / TRIP_DAYS)}원)"],
+        ["목표 150만 원 (💎FLEX) 달성률", f"{me / TRIP_GOAL * 100:.1f}%", f"{pf / TRIP_GOAL * 100:.1f}%"],
         ["시드 100만 원 대비", f"{(me / SEED - 1) * 100:+.1f}%", f"{(pf / SEED - 1) * 100:+.1f}%"],
     ]
-    head2 = ["호주에서 하고 싶은 것", "도시", "가격", "지금 내 돈으로", "교수님 방식이었다면", "잃은 돈이면"]
+    head2 = ["호주에서 하고 싶은 것", "어디서", "가격", "지금 내 돈으로", "교수님 방식이었다면", "😭 잃은 돈이면"]
     rows2 = []
-    for name, city, p in WISHLIST:
+    for name, city, p, unit in WISHLIST:
         krw = p * aud if aud else None
-        cnt = lambda x: f"{x / krw:.1f}번" if krw else "-"
+        cnt = lambda x: f"{x / krw:,.0f}{unit}" if krw else "-"
         rows2.append([name, city, f"A${p:g} (≈{won(krw)}원)" if krw else f"A${p:g}", cnt(me), cnt(pf), cnt(lost)])
     dtxt = f"D-{dday}" if dday > 0 else ("여행 중!" if a["today"] <= TRIP_END else "다녀옴")
-    summary = (f"✈️ {dtxt}  |  놀 돈 {won(me)}원 = {ad(me)}, 하루 {ad(me / TRIP_DAYS)}  |  "
-               f"목표 {me / TRIP_GOAL * 100:.0f}%  |  교수님 방식이었다면 하루 {ad(pf / TRIP_DAYS)}")
+    brunch = next((p for n, _, p, _ in WISHLIST if "브런치" in n), 28)
+    lost_txt = f"잃은 돈 = 브런치 {lost / (brunch * aud):.0f}번" if aud else ""
+    summary = (f"✈️ {dtxt}  |  지금 FLEX 등급: {flex_level(me)}  |  놀 돈 {ad(me)}, 하루 {ad(me / TRIP_DAYS)}  |  "
+               f"{lost_txt}")
     return summary, [(head1, rows1), (head2, rows2)]
 
 
@@ -382,8 +405,8 @@ def prof_view(a: dict):
     rows1.append(["남은 현금 (1주 단위로 사고 남은 돈)", "", "", "", won(left), "", won(left), ""])
     rows1.append(["합계 (교수님 방식)", "100%", "", "", won(SEED), "", won(pf), f"{(pf / SEED - 1) * 100:+.1f}%"])
     rows1.append(["비교: 내 실제 계좌", "", "", "", won(SEED), "", won(me), f"{(me / SEED - 1) * 100:+.1f}%"])
-    head2 = ["교수님 규칙", "강의", "교수님 방식", "내 기록", "나"]
-    passed = sum(1 for r in a["rules"] if r[-1] == "✅")
+    head2 = ["교수님 규칙", "강의", "교수님 방식", "내 기록", "나", "왜 못 지켰나 (이번 학기의 나)"]
+    passed = sum(1 for r in a["rules"] if r[4] == "✅")
     summary = (f"📚 교수님 방식 {(pf / SEED - 1) * 100:+.1f}% ({', '.join(parts)})  vs  내 계좌 {(me / SEED - 1) * 100:+.1f}%  |  "
                f"차이 {sw(pf - me)}원  |  내가 지킨 규칙 {passed}/{len(a['rules'])}")
     return summary, [(head1, rows1), (head2, a["rules"])]
@@ -421,7 +444,8 @@ def chart_trip(a: dict) -> bytes:
     bars = ax.barh(labels, vals, color=cols, height=0.55)
     aud = a.get("aud")
     for b, v in zip(bars, vals):
-        extra = f"  ·  A\\${v / aud:,.0f}, 하루 A\\${v / aud / TRIP_DAYS:,.0f}" if aud else ""
+        extra = f"  ·  하루 A\\${v / aud / TRIP_DAYS:,.0f}" if aud else ""
+        extra += f"  ·  {flex_level(v).replace('💎', '').replace('✨', '').replace('🥲', '').strip()}"
         ax.text(v + TRIP_GOAL * 0.01, b.get_y() + b.get_height() / 2,
                 f"{v:,.0f}원 ({v / TRIP_GOAL * 100:.0f}%){extra}", va="center", fontsize=10.5, weight="bold")
     ax.axvline(SEED, color=C_DEP, ls=":", lw=1.5)

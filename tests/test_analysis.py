@@ -56,6 +56,8 @@ def test_rules_and_views():
     a = A.analyze(trades(), A.PriceBook(date(2026, 4, 14), loader(dict(FLAT, AAA=80))), today=date(2026, 12, 16))
     rules = {r[0]: r for r in a["rules"]}
     assert rules["수익 실현 매도 금지"][3] == "수익 실현 매도 2번" and rules["수익 실현 매도 금지"][4] == "❌"
+    assert rules["수익 실현 매도 금지"][5]            # 못 지킨 규칙엔 이유가 붙는다
+    assert A.flex_level(1_600_000).startswith("💎") and A.flex_level(600_000).startswith("fl…ex")
     assert rules["3대 지수 ETF 중심 (4:3:3)"][2] == "지수 ETF 100%" and rules["3대 지수 ETF 중심 (4:3:3)"][4] == "❌"
     for _, view, chart, _ in A.SECTIONS:
         summary, tables = view(a)
