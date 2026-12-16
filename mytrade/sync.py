@@ -403,23 +403,47 @@ def section_blocks(blocks: list[dict], keyword: str):
     return None, []
 
 
+SUMMARY_COLORS = {"호주 여행 목표": "blue_background", "내 매매 성적표": "orange_background",
+                  "교수님 말대로 했다면": "green_background"}
+
+
+def summary_rich(parts) -> list[dict]:
+    """[(글자, 굵게?)] → Notion rich_text. 문자열이면 그대로."""
+    if isinstance(parts, str):
+        return [rt(parts)]
+    return [rt(t, bold=b) for t, b in parts if t]
+
+
+def summary_plain(parts) -> str:
+    return parts if isinstance(parts, str) else "".join(t for t, _ in parts)
+
+
+def is_summary(b: dict) -> bool:
+    return b["type"] == "callout" and (b["callout"].get("icon") or {}).get("emoji") == "📌"
+
+
 def sync_analysis(n: Notion, trades: list[Trade], log=print) -> None:
-    """블록마다: 요약 한 줄(heading_3) · 차트 이미지 · 표를 갱신한다. 설명 글과 토글은 건드리지 않는다."""
+    """블록마다: 📌 요약 콜아웃 · 차트 이미지 · 표를 갱신한다. 직접 쓴 설명 글과 토글은 건드리지 않는다."""
     a = analysis.analyze(trades, log=log)
     token = os.environ.get("GH_CHART_TOKEN")
     for keyword, view, chart, fname in analysis.SECTIONS:
         summary, tables = view(a)
-        log(summary)
+        log(summary_plain(summary))
         heading, body = section_blocks(n.children(PAGE_ID), keyword)
         if not heading:
             log(f"[warn] '{keyword}' 블록 제목을 찾지 못해 건너뜁니다.")
             continue
-        line = next((b for b in body if b["type"] == "heading_3"), None)
+        payload = {"rich_text": summary_rich(summary), "icon": {"type": "emoji", "emoji": "📌"},
+                   "color": SUMMARY_COLORS.get(keyword, "gray_background")}
+        line = next((b for b in body if is_summary(b)), None)
+        old_h3 = next((b for b in body if b["type"] == "heading_3"), None)   # 예전 한 줄 요약
         if line:
-            n.update_block(line["id"], {"heading_3": {"rich_text": [rt(summary)]}})
+            n.update_block(line["id"], {"callout": payload})
         else:
-            line = n.append(PAGE_ID, [{"type": "heading_3", "heading_3": {"rich_text": [rt(summary)]}}],
-                            after=heading["id"])[0]
+            anchor = old_h3 or next((b for b in body if b["type"] == "callout"), None) or heading
+            line = n.append(PAGE_ID, [{"type": "callout", "callout": payload}], after=anchor["id"])[0]
+        if old_h3:
+            n.delete_block(old_h3["id"])
         existing = [b for b in body if b["type"] == "table"]
         image0 = next((b for b in body if b["type"] == "image"), None)
         prev = image0["id"] if image0 else line["id"]   # 표는 요약 → 차트 다음에 온다

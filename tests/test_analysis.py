@@ -46,10 +46,11 @@ def test_equity_matches_seed_plus_pnl():
     assert round(a["mine"][-1]) == A.SEED + pnl
 
 
-def test_professor_buys_whole_shares_433():
+def test_professor_monthly_433():
     a = A.analyze(trades(), A.PriceBook(date(2026, 4, 14), loader(FLAT)), today=date(2026, 12, 16))
-    assert [x["qty"] for x in a["plan"]] == [400, 300, 300]
-    assert a["prof"][-1] == A.SEED          # 가격이 그대로면 원금 그대로
+    assert [x["times"] for x in a["plan"]] == [9, 9, 9]            # 4월~12월 매달
+    assert [round(x["qty"]) for x in a["plan"]] == [400, 300, 300]  # 가격 1000원 고정 → 4:3:3
+    assert round(a["prof"][-1]) == A.SEED   # 가격이 그대로면 원금 그대로
 
 
 def test_rules_and_views():
@@ -87,5 +88,7 @@ def test_sync_analysis_updates_sections(monkeypatch):
     assert types.count("image") == 3 and types.count("table") == 5   # 호주 2개 + 성적표 1개 + 교수님 2개
     trip = [b for b in fake.st["children"][P] if b["type"] == "table"][1]
     assert len(fake.st["children"][trip["id"]]) == 1 + len(A.WISHLIST)
-    assert "D-57" in "".join(r["plain_text"] for r in fake.st["children"][P][2]["heading_3"]["rich_text"])
+    pins = [b for b in fake.st["children"][P] if b["type"] == "callout"]
+    assert len(pins) == 3 and not any(b["type"] == "heading_3" for b in fake.st["children"][P])
+    assert "D-57" in "".join(r["plain_text"] for r in pins[0]["callout"]["rich_text"])
     assert len(fake.st["children"]["t2"]) == 1 + 2 + 1   # 헤더 + 종목 2 + 합계
